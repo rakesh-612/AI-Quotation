@@ -1,0 +1,44 @@
+# ============================================================
+# otp.py
+# ORM model representing the 'otps' table in the database.
+# Each row stores a one-time password issued to a user's email,
+# along with its expiry timestamp for time-limited validation.
+# ============================================================
+
+# --- Third-party imports ---
+from sqlalchemy import Column, Integer, String, DateTime  # SQLAlchemy column types for table definition
+from app.database.base import Base                        # Shared declarative base all models inherit from
+
+
+class OTP(Base):
+    """
+    ORM model for the 'otps' database table.
+
+    Stores temporary OTP codes tied to an email address.
+    Records are created on login and deleted after use or expiry.
+
+    Columns:
+        id         (int)      — Auto-incrementing primary key, uniquely identifies each OTP record.
+        email      (str)      — The recipient's email address the OTP was issued to.
+        otp        (str)      — The generated one-time password code (e.g., "483921").
+        expires_at (datetime) — UTC timestamp after which the OTP is considered expired.
+    """
+
+    # Maps this Python class to the 'otps' table in the database
+    __tablename__ = "otps"
+
+    # Primary key — auto-incremented unique identifier for each OTP record
+    id = Column(Integer, primary_key=True)
+
+    # Email address the OTP was sent to.
+    # nullable=False ensures every OTP record must be associated with an email.
+    email = Column(String, nullable=False)
+
+    # The actual OTP code (stored as a string to preserve leading zeros if any).
+    # nullable=False ensures the code is always present in every record.
+    otp = Column(String, nullable=False)
+
+    # Expiry timestamp for the OTP, stored with timezone awareness (UTC).
+    # timezone=True ensures the datetime is stored and retrieved with UTC offset.
+    # nullable=False ensures every OTP has a defined expiry window (no open-ended OTPs).
+    expires_at = Column(DateTime(timezone=True), nullable=False)

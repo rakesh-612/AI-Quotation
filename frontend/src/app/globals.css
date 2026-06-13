@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@layer components {
+
+  .app-card {
+    @apply bg-white rounded-2xl border border-slate-200 shadow-lg p-6;
+  }
+
+  .app-card-lg {
+    @apply bg-white rounded-3xl border border-slate-200 shadow-xl p-8;
+  }
+
+  .app-input {
+    @apply w-full rounded-xl border border-slate-300 px-4 py-3 outline-none transition;
+  }
+
+  .app-input:focus {
+    @apply border-blue-500 ring-4 ring-blue-100;
+  }
+
+  .app-btn-primary {
+    @apply w-full rounded-xl bg-blue-600 text-white py-3 font-medium transition;
+  }
+
+  .app-btn-primary:hover {
+    @apply bg-blue-700;
+  }
+
+  .app-btn-secondary {
+    @apply w-full rounded-xl border border-slate-300 py-3 font-medium;
+  }
+
+  .page-container {
+    @apply min-h-screen flex items-center justify-center bg-slate-100 p-4;
+  }
+
+  .app-btn-muted {
+    @apply w-full rounded-xl py-3 font-medium text-white transition;
+    background: linear-gradient(135deg, #7a9ab8 0%, #5a7a9a 100%);
+  }
+
+  .app-btn-muted:hover {
+    background: linear-gradient(135deg, #6a8aa8 0%, #4a6a8a 100%);
+  }
+
+  .app-card-float {
+    @apply bg-white rounded-3xl border border-slate-100 p-8;
+    box-shadow: 0 8px 40px rgba(100, 130, 160, 0.13), 0 1.5px 8px rgba(100, 130, 160, 0.07);
+  }
+}
