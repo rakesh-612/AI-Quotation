@@ -22,6 +22,7 @@ from app.models.customer import Customer
 from app.api.customer import router as customer_router
 from app.api.product import router as product_router
 from app.api.quotation import router as quotation_router
+from app.api.dashboard import router as dashboard_router
 
 # Load environment variables from the .env file into os.environ.
 # Called at the very top to ensure all os.getenv() calls throughout
@@ -78,6 +79,8 @@ app.include_router(customer_router)
 app.include_router(product_router)
 
 app.include_router(quotation_router)
+
+app.include_router(dashboard_router)
 
 # ============================================================
 # ROUTE: GET /
