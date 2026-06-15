@@ -18,6 +18,10 @@ from app.models.product import Product
 
 from app.schemas.quotation_schema import (QuotationCreate, QuotationUpdate, QuotationResponse)
 
+from fastapi.responses import FileResponse
+
+from app.services.pdf_service import generate_quotation_pdf
+
 # Initialize router
 router = APIRouter(prefix="/quotations", tags=["Quotations"])
 
@@ -256,7 +260,8 @@ def delete_quotation(quotation_id: int, db: Session = Depends(get_db)):
             detail="Quotation not found"
         )
 
-    db.query(QuotationItem).filter(QuotationItem.quotation_id == quotation_id).delete()
+    db.query(QuotationItem).filter(
+        QuotationItem.quotation_id == quotation_id).delete()
 
     db.delete(quotation)
 
@@ -265,3 +270,34 @@ def delete_quotation(quotation_id: int, db: Session = Depends(get_db)):
     return {
         "message": "Quotation deleted successfully"
     }
+
+
+# ============================================================
+# ROUTE: GET /{quotation_id}/pdf
+# PURPOSE: Download quotation PDF
+# ============================================================
+@router.get("/{quotation_id}/pdf")
+def download_pdf(quotation_id: int, db: Session = Depends(get_db)):
+
+    quotation = db.query(Quotation).filter(Quotation.id == quotation_id).first()
+
+    if not quotation:
+        raise HTTPException(
+            status_code=404,
+            detail="Quotation not found"
+        )
+
+    customer = db.query(Customer).filter(Customer.id == quotation.customer_id).first()
+
+    items = db.query(QuotationItem).filter(QuotationItem.quotation_id == quotation.id).all()
+
+    file_path = f"quotation_{quotation.id}.pdf"
+
+    generate_quotation_pdf(
+        file_path=file_path,
+        quotation=quotation,
+        customer=customer,
+        items=items
+    )
+
+    return FileResponse(path=file_path, filename=file_path, media_type="application/pdf")
