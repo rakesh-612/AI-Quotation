@@ -18,7 +18,7 @@ from app.services.mail_service import send_otp_email   # Utility to send OTP via
 from app.services.jwt_service import create_access_token  # Utility to create a signed JWT token
 
 # Initialize the API router; this will be mounted in the main app (e.g., app.include_router)
-router = APIRouter()
+router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
 # ============================================================
