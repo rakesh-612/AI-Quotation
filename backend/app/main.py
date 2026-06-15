@@ -24,6 +24,7 @@ from app.api.product import router as product_router
 from app.api.quotation import router as quotation_router
 from app.api.dashboard import router as dashboard_router
 from app.api.ai import router as ai_router
+from app.api.ai_quotation import router as ai_quotation_router
 
 # Load environment variables from the .env file into os.environ.
 # Called at the very top to ensure all os.getenv() calls throughout
@@ -84,6 +85,8 @@ app.include_router(quotation_router)
 app.include_router(dashboard_router)
 
 app.include_router(ai_router)
+
+app.include_router(ai_quotation_router)
 
 # ============================================================
 # ROUTE: GET /
