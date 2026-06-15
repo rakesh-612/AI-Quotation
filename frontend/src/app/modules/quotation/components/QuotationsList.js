@@ -9,8 +9,8 @@ import AppShell from "../../sidebar/components/Sidebar";
 
 // ── Status badge ─────────────────────────────────────────────
 const STATUS_STYLES = {
-    draft: "bg-slate-100 text-slate-500",
-    sent: "bg-blue-50  text-blue-600",
+    draft:    "bg-slate-100 text-slate-500",
+    sent:     "bg-blue-50  text-blue-600",
     accepted: "bg-green-50 text-green-600",
     rejected: "bg-red-50   text-red-500",
 };
@@ -30,10 +30,11 @@ const FilterTabs = ({ active, onChange }) => (
             <button
                 key={tab}
                 onClick={() => onChange(tab)}
-                className={`text-sm font-medium px-4 py-2 rounded-lg transition-colors ${active === tab
+                className={`text-sm font-medium px-4 py-2 rounded-lg transition-colors ${
+                    active === tab
                         ? "bg-blue-600 text-white"
                         : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
-                    }`}
+                }`}
             >
                 {tab}
             </button>
@@ -74,20 +75,20 @@ const QuotationRow = ({ quotation, onClick }) => (
 
 // ── Main Component ───────────────────────────────────────────
 const QuotationsList = () => {
-    const dispatch = useDispatch();
-    const router = useRouter();
+    const dispatch  = useDispatch();
+    const router    = useRouter();
     const quotations = useSelector((state) => state.quotation?.list ?? []);
 
     const [searchQuery, setSearchQuery] = useState("");
-    const [activeTab, setActiveTab] = useState("All");
-    const [loading, setLoading] = useState(false);
+    const [activeTab,   setActiveTab]   = useState("All");
+    const [loading,     setLoading]     = useState(false);
 
     useEffect(() => {
-        // setLoading(true);
+        setLoading(true);
         dispatch(fetchQuotations({
             onFetchQuotationsSuccess: () => setLoading(false),
             onFetchQuotationsFailure: () => setLoading(false),
-            onFetchQuotationsError: () => setLoading(false),
+            onFetchQuotationsError:   () => setLoading(false),
         }));
     }, [dispatch]);
 
@@ -104,8 +105,8 @@ const QuotationsList = () => {
         return matchTab && matchSearch;
     });
 
-    const handleNew = () => router.push("/new-quotation");
-    const handleRowClick = (q) => router.push(`/new-quotation/${q._id || q.id}`);
+    const handleNew       = () => router.push("/dashboard/quotations/new");
+    const handleRowClick  = (q)  => router.push(`/dashboard/quotations/${q._id || q.id}`);
 
     return (
         <AppShell>
