@@ -20,6 +20,7 @@ from app.api.auth import router as auth_router       # Authentication router (lo
 
 from app.models.customer import Customer
 from app.api.customer import router as customer_router
+from app.api.product import router as product_router
 
 # Load environment variables from the .env file into os.environ.
 # Called at the very top to ensure all os.getenv() calls throughout
@@ -72,6 +73,8 @@ app.include_router(auth_router)
 
 
 app.include_router(customer_router)
+
+app.include_router(product_router)
 
 # ============================================================
 # ROUTE: GET /
