@@ -3,7 +3,7 @@ import { isEmpty } from "../shared/utils";
 
 const AMPERSAND = '&';
 
-const APIURL = process.env.NEXT_PUBLIC_API_URL || "https://ai-quotation-lbyh.onrender.com/";
+const APIURL = process.env.NEXT_PUBLIC_API_BASE_URL || "https://ai-quotation-lbyh.onrender.com/";
 
 const axiosAuthInstance = axios.create({
     baseURL: APIURL,
