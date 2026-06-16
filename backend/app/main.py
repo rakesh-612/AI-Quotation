@@ -55,7 +55,14 @@ app.add_middleware(
     # allow_origins — restricts which frontend origins can access the API.
     # Only the configured FRONTEND_URL is permitted (not a wildcard "*"),
     # which is safer for production deployments.
-    allow_origins=[FRONTEND_URL],
+    # allow_origins=[FRONTEND_URL],
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        FRONTEND_URL,
+    ],
+
+    allow_origin_regex=r"https://.*\.vercel\.app",
 
     # allow_credentials=True — permits cookies and Authorization headers
     # to be included in cross-origin requests (required for JWT auth headers).
