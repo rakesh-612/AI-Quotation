@@ -152,6 +152,7 @@ activemq-data/
 .envrc
 .venv
 env/
+post-env/
 venv/
 ENV/
 env.bak/
