@@ -16,6 +16,9 @@ from app.schemas.ai_quotation_schema import (AIQuotationRequest, AIQuotationResp
 
 from app.services.quotation_ai_service import (extract_products)
 
+from app.services.auth_service import get_current_user
+from app.models.user import User
+
 # Initialize router
 router = APIRouter(prefix="/ai-quotation", tags=["AI Quotation"])
 
@@ -25,7 +28,11 @@ router = APIRouter(prefix="/ai-quotation", tags=["AI Quotation"])
 # PURPOSE: Generate quotation using AI
 # ============================================================
 @router.post("/generate", response_model=AIQuotationResponse)
-def generate_ai_quotation(data: AIQuotationRequest, db: Session = Depends(get_db)):
+def generate_ai_quotation(
+    data: AIQuotationRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
 
     extracted_products = extract_products(data.requirement)
 
@@ -35,7 +42,12 @@ def generate_ai_quotation(data: AIQuotationRequest, db: Session = Depends(get_db
 
     for item in extracted_products:
 
-        product = db.query(Product).filter(Product.name.ilike(item["product_name"])).first()
+        # product = db.query(Product).filter(Product.name.ilike(item["product_name"])).first()
+
+        product = db.query(Product).filter(
+            Product.name.ilike(item["product_name"]),
+            Product.created_by == current_user.id
+        ).first()
 
         if not product:
             continue

@@ -13,6 +13,9 @@ from app.database.database import get_db
 from app.models.product import Product
 from app.schemas.product_schema import (ProductCreate, ProductUpdate, ProductResponse)
 
+from app.services.auth_service import get_current_user
+from app.models.user import User
+
 # Initialize router
 router = APIRouter(prefix="/products", tags=["Products"])
 
@@ -22,14 +25,15 @@ router = APIRouter(prefix="/products", tags=["Products"])
 # PURPOSE: Create a new product
 # ============================================================
 @router.post("/", response_model=ProductResponse)
-def create_product(data: ProductCreate, db: Session = Depends(get_db)):
+def create_product(data: ProductCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
 
     product = Product(
         name=data.name,
         description=data.description,
         category=data.category,
         unit=data.unit,
-        unit_price=data.unit_price
+        unit_price=data.unit_price,
+        created_by=current_user.id
     )
 
     db.add(product)
@@ -56,11 +60,15 @@ def get_products(
 
     sort_order: str = "desc",
 
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+
+    current_user: User = Depends(get_current_user),
 
 ):
 
-    query = db.query(Product)
+    # query = db.query(Product)
+
+    query = db.query(Product).filter(Product.created_by == current_user.id)
 
     if search:
 
@@ -99,9 +107,14 @@ def get_products(
 # PURPOSE: Get product by id
 # ============================================================
 @router.get("/{product_id}", response_model=ProductResponse)
-def get_product(product_id: int, db: Session = Depends(get_db)):
+def get_product(product_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
 
-    product = db.query(Product).filter(Product.id == product_id).first()
+    # product = db.query(Product).filter(Product.id == product_id).first()
+
+    product = db.query(Product).filter(
+        Product.id == product_id,
+        Product.created_by == current_user.id
+    ).first()
 
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
@@ -117,10 +130,16 @@ def get_product(product_id: int, db: Session = Depends(get_db)):
 def update_product(
     product_id: int,
     data: ProductUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
 
-    product = db.query(Product).filter(Product.id == product_id).first()
+    # product = db.query(Product).filter(Product.id == product_id).first()
+
+    product = db.query(Product).filter(
+        Product.id == product_id,
+        Product.created_by == current_user.id
+    ).first()
 
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
@@ -143,10 +162,16 @@ def update_product(
 @router.delete("/{product_id}")
 def delete_product(
     product_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
 
-    product = db.query(Product).filter(Product.id == product_id).first()
+    # product = db.query(Product).filter(Product.id == product_id).first()
+
+    product = db.query(Product).filter(
+        Product.id == product_id,
+        Product.created_by == current_user.id
+    ).first()
 
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")

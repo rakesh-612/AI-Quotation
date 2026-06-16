@@ -17,6 +17,10 @@ from app.services.otp_service import generate_otp      # Utility to generate a r
 from app.services.mail_service import send_otp_email   # Utility to send OTP via email
 from app.services.jwt_service import create_access_token  # Utility to create a signed JWT token
 
+from app.services.auth_service import get_current_user
+from app.models.user import User
+from fastapi import Depends
+
 # Initialize the API router; this will be mounted in the main app (e.g., app.include_router)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -161,4 +165,12 @@ def verify_otp(data: VerifyOTPRequest, db: Session = Depends(get_db)):
     return {
         "message": "OTP verified successfully",
         "token": token  # Client should include this in Authorization header for protected routes
+    }
+
+
+@router.get("/me")
+def me(current_user: User = Depends(get_current_user)):
+    return {
+        "id": current_user.id,
+        "email": current_user.email
     }

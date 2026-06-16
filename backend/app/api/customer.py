@@ -20,6 +20,9 @@ from app.database.database import get_db
 from app.schemas.customer_schema import CustomerCreate, CustomerResponse, CustomerUpdate
 from app.models.customer import Customer
 
+from app.services.auth_service import get_current_user
+from app.models.user import User
+
 # Initialize the API router; this will be mounted in the main app (e.g., app.include_router)
 router = APIRouter(prefix="/customers", tags=["Customers"])
 
@@ -28,13 +31,14 @@ router = APIRouter(prefix="/customers", tags=["Customers"])
 # PURPOSE: Create a new customer
 # ============================================================
 @router.post("/", response_model=CustomerResponse)
-def create_customer(data: CustomerCreate, db: Session = Depends(get_db)):
+def create_customer(data: CustomerCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     customer = Customer(
         company_name=data.company_name,
         contact_person=data.contact_person,
         email=data.email,
         phone=data.phone,
-        address=data.address
+        address=data.address,
+        created_by=current_user.id
     )
 
     db.add(customer)
@@ -75,7 +79,9 @@ def get_customers(
     sort_order: str = "desc",
 
     # Database session
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+
+    current_user: User = Depends(get_current_user)
 
 ):
     """
@@ -87,7 +93,9 @@ def get_customers(
     """
 
     # Start building query
-    query = db.query(Customer)
+    # query = db.query(Customer)
+
+    query = db.query(Customer).filter(Customer.created_by == current_user.id)
 
     # ========================================================
     # Search Filter
@@ -141,20 +149,66 @@ def get_customers(
 # ROUTE: GET /{customer_id}
 # PURPOSE: Get customer by ID
 # ============================================================
-@router.get("/{customer_id}", response_model=CustomerResponse)
-def get_customer(customer_id: int, db: Session = Depends(get_db)):
+# @router.get("/{customer_id}", response_model=CustomerResponse)
+# def get_customer(customer_id: int, db: Session = Depends(get_db)):
 
-    return db.query(Customer).filter(Customer.id == customer_id).first()
+#     return db.query(Customer).filter(Customer.id == customer_id).first()
+
+
+@router.get("/{customer_id}", response_model=CustomerResponse)
+def get_customer(
+    customer_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+
+    customer = db.query(Customer).filter(Customer.id == customer_id, Customer.created_by == current_user.id).first()
+
+    if not customer:
+        raise HTTPException(
+            status_code=404,
+            detail="Customer not found"
+        )
+
+    return customer
 
 
 # ============================================================
 # ROUTE: PUT /{customer_id}
 # PURPOSE: Update customer by ID
 # ============================================================
-@router.put("/{customer_id}", response_model=CustomerResponse)
-def update_customer(customer_id: int, data: CustomerUpdate, db: Session = Depends(get_db)):
+# @router.put("/{customer_id}", response_model=CustomerResponse)
+# def update_customer(customer_id: int, data: CustomerUpdate, db: Session = Depends(get_db)):
 
-    customer = db.query(Customer).filter(Customer.id == customer_id).first()
+#     customer = db.query(Customer).filter(Customer.id == customer_id).first()
+
+#     if not customer:
+#         raise HTTPException(
+#             status_code=404,
+#             detail="Customer not found"
+#         )
+
+#     update_data = data.model_dump(exclude_unset=True)
+
+#     for key, value in update_data.items():
+#         setattr(customer, key, value)
+
+#     db.commit()
+
+#     db.refresh(customer)
+
+#     return customer
+
+
+@router.put("/{customer_id}", response_model=CustomerResponse)
+def update_customer(
+    customer_id: int,
+    data: CustomerUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+
+    customer = db.query(Customer).filter(Customer.id == customer_id, Customer.created_by == current_user.id).first()
 
     if not customer:
         raise HTTPException(
@@ -168,7 +222,6 @@ def update_customer(customer_id: int, data: CustomerUpdate, db: Session = Depend
         setattr(customer, key, value)
 
     db.commit()
-
     db.refresh(customer)
 
     return customer
@@ -178,10 +231,37 @@ def update_customer(customer_id: int, data: CustomerUpdate, db: Session = Depend
 # ROUTE: DELETE /{customer_id}
 # PURPOSE: Delete customer by ID
 # ============================================================
-@router.delete("/{customer_id}")
-def delete_customer(customer_id: int, db: Session = Depends(get_db)):
+# @router.delete("/{customer_id}")
+# def delete_customer(customer_id: int, db: Session = Depends(get_db)):
 
-    customer = db.query(Customer).filter(Customer.id == customer_id).first()
+#     customer = db.query(Customer).filter(Customer.id == customer_id).first()
+
+#     if not customer:
+#         raise HTTPException(
+#             status_code=404,
+#             detail="Customer not found"
+#         )
+
+#     db.delete(customer)
+
+#     db.commit()
+
+#     return {
+#         "message": "Customer deleted successfully"
+#     }
+
+
+@router.delete("/{customer_id}")
+def delete_customer(
+    customer_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+
+    customer = db.query(Customer).filter(
+        Customer.id == customer_id,
+        Customer.created_by == current_user.id
+    ).first()
 
     if not customer:
         raise HTTPException(

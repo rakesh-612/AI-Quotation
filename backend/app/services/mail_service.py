@@ -7,6 +7,8 @@
 # --- Standard library imports ---
 import os  # Used to read the Brevo API key from environment variables
 
+import base64
+
 # --- Third-party imports ---
 import sib_api_v3_sdk                        # Official Brevo (Sendinblue) Python SDK for email APIs
 from sib_api_v3_sdk.rest import ApiException # Brevo-specific exception for API-level errors (e.g., invalid key, quota exceeded)
@@ -95,6 +97,65 @@ def send_otp_email(email: str, otp: str) -> bool:
         # Prevents unhandled exceptions from crashing the application.
         print(f"[Mail error] {e}")
         return False  # Signal failure — caller should handle this (e.g., raise HTTP 503)
+
+
+def send_quotation_email(
+    customer_email: str,
+    quotation_number: str,
+    pdf_path: str
+) -> bool:
+
+    try:
+
+        configuration = sib_api_v3_sdk.Configuration()
+        configuration.api_key["api-key"] = BREVO_API_KEY
+
+        api = sib_api_v3_sdk.TransactionalEmailsApi(
+            sib_api_v3_sdk.ApiClient(configuration)
+        )
+
+        with open(pdf_path, "rb") as f:
+            pdf_content = f.read()
+
+        mail = sib_api_v3_sdk.SendSmtpEmail(
+            to=[{"email": customer_email}],
+            sender={
+                "name": "AI Quotation",
+                "email": "raguisdon6121995@gmail.com"
+            },
+            subject=f"Quotation {quotation_number}",
+            html_content=f"""
+                <div style="font-family: Arial;">
+                    <h2>Quotation Attached</h2>
+
+                    <p>
+                        Please find attached quotation
+                        <strong>{quotation_number}</strong>.
+                    </p>
+
+                    <p>
+                        Thank you.
+                    </p>
+                </div>
+            """,
+            attachment=[
+                {
+                    # "content": pdf_content.hex(),
+                    "content": base64.b64encode(pdf_content).decode("utf-8"),
+                    "name": f"{quotation_number}.pdf"
+                }
+            ]
+        )
+
+        api.send_transac_email(mail)
+
+        return True
+
+    except Exception as e:
+        print("EMAIL ERROR:", str(e))
+        return False
+    
+
 
 
 # ============================================================
