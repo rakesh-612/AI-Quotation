@@ -3,12 +3,14 @@ import { isEmpty } from "../shared/utils";
 
 const AMPERSAND = '&';
 
+const APIURL = process.env.NEXT_PUBLIC_API_URL || "https://ai-quotation-lbyh.onrender.com/";
+
 const axiosAuthInstance = axios.create({
-    baseURL: process.env.NEXT_PUBLIC_AUTH_BASE_URL,
+    baseURL: APIURL,
 });
 
 const axiosAIQutInstance = axios.create({
-    baseURL: process.env.NEXT_PUBLIC_COMPANY_BASE_API_URL,
+    baseURL: APIURL,
 });
 
 const axiosFileUploadInstance = axios.create({
