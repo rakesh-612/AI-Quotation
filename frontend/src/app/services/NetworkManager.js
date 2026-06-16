@@ -93,8 +93,8 @@ const path = {
     deleteJob: "/delete/",
 
     // auth
-    login: "/login",
-    verifyOTP: "/verify-otp"
+    login: "/auth/login",
+    verifyOTP: "/auth/verify-otp"
 
 };
 
