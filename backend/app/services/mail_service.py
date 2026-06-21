@@ -28,8 +28,10 @@ BREVO_API_KEY = os.getenv("BREVO_API_KEY")
 # silently fail to send any email until they found and edited this line.
 # Now configurable via env vars with the old value kept only as a
 # documented fallback default for local/dev use.
-SENDER_NAME = os.getenv("MAIL_SENDER_NAME", "AI Quotation")
-SENDER_EMAIL = os.getenv("MAIL_SENDER_EMAIL")
+# SENDER_NAME = os.getenv("MAIL_SENDER_NAME", "AI Quotation")
+# SENDER_EMAIL = os.getenv("MAIL_SENDER_EMAIL")
+SENDER_NAME = "AI Quotation"
+SENDER_EMAIL = "raguisdon6121995@gmail.com"
 
 if not SENDER_EMAIL:
     print(
