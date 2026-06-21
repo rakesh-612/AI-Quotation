@@ -1,48 +1,52 @@
 import { createSlice } from "@reduxjs/toolkit";
-import { initialState } from '../state';
 
-export const loginSlice = createSlice({
-    name: "loginSlice",
-    initialState: {
-        ...initialState,
-        redirectPath: '',
+const dashboardInitialState = {
+    summary: {
+        totalCustomers: 0,
+        totalProducts: 0,
+        totalQuotations: 0,
+        totalRevenue: 0,
     },
+    recentQuotations: [],
+    statusSummary: {
+        draft: 0,
+        sent: 0,
+        approved: 0,
+        rejected: 0,
+    },
+};
+
+export const dashboardSlice = createSlice({
+    name: "dashboardSlice",
+    initialState: dashboardInitialState,
     reducers: {
+        // ── Saga-triggered actions (body handled in DashboardSaga) ──
+        fetchDashboardSummary: () => { },
+        fetchRecentQuotations: () => { },
+        fetchStatusSummary: () => { },
 
-        createQuotation: () => { },
-        fetchQuotations: () => { }, 
-
-        fetchCustomers: () => { },
-        addCustomer: () => { },
-
-        fetchProducts: () => { },
-        addProduct: () => { },
-
-        sendAiChatMessage: () => { },
-
-        fetchSettings: () => { },
-        saveSettings: () => { },
-
-    }
+        // ── Reducers that mutate state directly ─────────────────
+        setDashboardSummary: (state, action) => {
+            state.summary = action.payload;
+        },
+        setRecentQuotations: (state, action) => {
+            state.recentQuotations = action.payload;
+        },
+        setStatusSummary: (state, action) => {
+            state.statusSummary = action.payload;
+        },
+        clearDashboardState: () => dashboardInitialState,
+    },
 });
 
-// Action creators are generated for each case reducer function
 export const {
+    fetchDashboardSummary,
+    fetchRecentQuotations,
+    fetchStatusSummary,
+    setDashboardSummary,
+    setRecentQuotations,
+    setStatusSummary,
+    clearDashboardState,
+} = dashboardSlice.actions;
 
-    createQuotation,
-    fetchQuotations,
-
-    fetchCustomers,
-    addCustomer,
-
-    fetchProducts,
-    addProduct,
-
-    sendAiChatMessage,
-
-    fetchSettings,
-    saveSettings,
-
-} = loginSlice.actions;
-
-export default loginSlice.reducer;
+export default dashboardSlice.reducer;

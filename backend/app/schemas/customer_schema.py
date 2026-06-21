@@ -17,6 +17,8 @@ class CustomerCreate(BaseModel):
         contact_person (str)      — Primary contact person.
         email          (EmailStr) — Customer email address.
         phone          (str)      — Customer phone number.
+        gstin          (str)      — Customer GSTIN (GST registration number).
+        state          (str)      — Customer's state (for GST purposes).
         address        (str)      — Customer address.
     """
 
@@ -24,6 +26,8 @@ class CustomerCreate(BaseModel):
     contact_person: str
     email: EmailStr | None = None
     phone: str | None = None
+    gstin: str | None = None
+    state: str | None = None
     address: str | None = None
 
 
@@ -38,6 +42,8 @@ class CustomerUpdate(BaseModel):
     contact_person: str | None = None
     email: EmailStr | None = None
     phone: str | None = None
+    gstin: str | None = None
+    state: str | None = None
     address: str | None = None
 
 
@@ -51,6 +57,8 @@ class CustomerResponse(BaseModel):
     contact_person: str
     email: str | None = None
     phone: str | None = None
+    gstin: str | None = None
+    state: str | None = None
     address: str | None = None
 
     class Config:

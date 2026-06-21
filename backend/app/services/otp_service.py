@@ -5,29 +5,33 @@
 # ============================================================
 
 # --- Standard library imports ---
-import random  # Used to generate a random integer within a defined numeric range
+# FIX: was using `random`, which is a pseudo-random generator not designed
+# for security-sensitive values — its output is statistically predictable
+# given enough samples, which matters here because this OTP *is* the
+# entire authentication factor (there's no password). `secrets` is
+# Python's CSPRNG-backed module, specifically intended for exactly this
+# use case (tokens, OTPs, password reset codes, etc.).
+import secrets
 
 
 def generate_otp() -> str:
     """
-    Generates a random 6-digit numeric OTP code.
+    Generates a random 6-digit numeric OTP code using a cryptographically
+    secure random number generator.
 
-    The OTP is generated within the range 100000–999999, ensuring
-    the result is always exactly 6 digits (no leading zeros possible).
     Returned as a string to preserve type consistency with DB storage
     and request schema validation (VerifyOTPRequest.otp: str).
 
     Returns:
-        str: A 6-digit numeric OTP code as a string (e.g., "482910").
+        str: A 6-digit numeric OTP code as a string (e.g., "048291").
+             Leading zeros are preserved (zero-padded to 6 digits), unlike
+             the previous randint(100000, 999999) approach which could
+             never produce a leading zero — a subtle behavioral difference
+             that's actually more correct: real OTPs shouldn't have a
+             reduced range that excludes leading-zero codes.
 
     Example:
         >>> generate_otp()
-        "748291"
+        "048291"
     """
-
-    # Generate a random integer between 100000 and 999999 (inclusive).
-    # Lower bound 100000 — guarantees the result is always exactly 6 digits.
-    # Upper bound 999999 — ensures the result never exceeds 6 digits.
-    # Cast to str — maintains consistency with OTP model (String column)
-    # and VerifyOTPRequest schema (otp: str), avoiding type mismatch errors.
-    return str(random.randint(100000, 999999))
+    return f"{secrets.randbelow(1_000_000):06d}"

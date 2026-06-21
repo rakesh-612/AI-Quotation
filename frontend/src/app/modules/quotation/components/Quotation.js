@@ -1,523 +1,597 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+// ============================================================
+// Quotation.js  (exported as NewQuotation)
+// Route: /new-quotation and /new-quotation/create both render this.
+//
+// Flow:
+//   1. Pick a customer.
+//   2. Either:
+//        a) Type a free-text requirement and click "Generate Line Items"
+//           -> POST /ai-quotation/generate -> review matched products
+//           -> "Add to Quotation" merges them into the line items table.
+//        b) Add products manually via the dropdown.
+//   3. Adjust discount / GST, see the live Summary panel.
+//   4. "Save as Draft" -> POST /quotations/ -> on success, opens the same
+//      detail view built in Point 1 as a popup (Case-1 of the requirements).
+// ============================================================
+
+import { useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import { useRouter } from "next/navigation";
 import { toast } from "react-hot-toast";
-import { ArrowLeft, Plus, Trash2, Bot, Save, Sparkles, ClipboardList } from "lucide-react";
-import { createQuotation } from "@/app/slices/DashboardSlice/DashboardSlice";
+import { Sparkles, Plus, Trash2, Save, AlertTriangle, CheckCircle2 } from "lucide-react";
+
+import { fetchCustomers } from "@/app/slices/CustomerSlice/CustomerSlice";
+import { fetchProducts } from "@/app/slices/ProductSlice/ProductSlice";
+import { generateAiQuotation, createQuotation } from "@/app/slices/QuotationSlice/QuotationSlice";
+
 import AppShell from "../../sidebar/components/Sidebar";
-
-// ── Constants ────────────────────────────────────────────────
-const GST_OPTIONS = ["0%", "5%", "12%", "18%", "28%"];
-
-// ── Helpers ──────────────────────────────────────────────────
-const defaultLineItem = () => ({
-    id: Date.now() + Math.random(),
-    description: "",
-    qty: 1,
-    unitPrice: 0,
-    gst: "18%",
-});
-
-const parseGst = (gstStr) => parseFloat(gstStr.replace("%", "")) / 100;
-const calcLineAmount = (item) => item.qty * item.unitPrice;
+import QuotationViewModal from "./QuotationViewModal";
 
 const formatINR = (val) =>
-    `₹${Number(val).toLocaleString("en-IN", {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-    })}`;
+    `₹${Number(val || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-const inputCls = "w-full text-sm px-3 py-2.5 rounded-lg border border-slate-200 bg-white placeholder:text-slate-300 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition";
+const inputCls =
+    "w-full text-sm px-3.5 py-2.5 rounded-lg border border-slate-200 bg-white placeholder:text-slate-300 text-slate-700 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition";
 
-// ════════════════════════════════════════════════════════════
-// SHARED SUB-COMPONENTS
-// ════════════════════════════════════════════════════════════
-
-/** Tab switcher — Manual | AI Generator */
-const TabSwitcher = ({ active, onChange }) => (
-    <div className="inline-flex items-center bg-slate-100 rounded-lg p-1 gap-1">
-        <button
-            onClick={() => onChange("manual")}
-            className={`flex items-center gap-1.5 text-sm font-medium px-4 py-2 rounded-md transition-colors ${active === "manual"
-                    ? "bg-white text-slate-800 shadow-sm"
-                    : "text-slate-500 hover:text-slate-700"
-                }`}
-        >
-            <ClipboardList size={14} />
-            Manual
-        </button>
-        <button
-            onClick={() => onChange("ai")}
-            className={`flex items-center gap-1.5 text-sm font-medium px-4 py-2 rounded-md transition-colors ${active === "ai"
-                    ? "bg-white text-slate-800 shadow-sm"
-                    : "text-slate-500 hover:text-slate-700"
-                }`}
-        >
-            <Sparkles size={14} />
-            AI Generator
-        </button>
-    </div>
-);
-
-/** CustomerSection — search / select a customer */
-const CustomerSection = ({ value, onChange }) => (
-    <div className="bg-white rounded-xl border border-slate-100 p-6">
-        <h2 className="text-base font-semibold text-slate-800 mb-4">Customer</h2>
-        <input
-            type="text"
-            placeholder="Search customer by name..."
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            className="w-full text-sm px-4 py-3 rounded-lg border border-slate-200 bg-slate-50 placeholder:text-slate-300 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition"
-        />
-    </div>
-);
-
-/** LineItemRow — single editable row */
-const LineItemRow = ({ item, index, onChange, onDelete, canDelete }) => (
-    <tr>
-        <td className="py-3 px-4 text-sm text-slate-400 w-8">{index + 1}</td>
-        <td className="py-3 px-2">
-            <input
-                type="text"
-                placeholder="Product or description"
-                value={item.description}
-                onChange={(e) => onChange(item.id, "description", e.target.value)}
-                className="w-full text-sm px-3 py-2 rounded-lg border border-slate-200 bg-white placeholder:text-slate-300 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition"
-            />
-        </td>
-        <td className="py-3 px-2 w-20">
-            <input
-                type="number"
-                min={1}
-                value={item.qty}
-                onChange={(e) => onChange(item.id, "qty", Number(e.target.value))}
-                className="w-full text-sm px-3 py-2 rounded-lg border border-slate-200 bg-white text-center focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition"
-            />
-        </td>
-        <td className="py-3 px-2 w-28">
-            <input
-                type="number"
-                min={0}
-                value={item.unitPrice}
-                onChange={(e) => onChange(item.id, "unitPrice", Number(e.target.value))}
-                className="w-full text-sm px-3 py-2 rounded-lg border border-slate-200 bg-white text-center focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition"
-            />
-        </td>
-        <td className="py-3 px-2 w-28">
-            <div className="relative">
-                <select
-                    value={item.gst}
-                    onChange={(e) => onChange(item.id, "gst", e.target.value)}
-                    className="w-full appearance-none text-sm px-3 py-2 pr-7 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition"
-                >
-                    {GST_OPTIONS.map((g) => <option key={g}>{g}</option>)}
-                </select>
-                <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 text-xs">▾</span>
-            </div>
-        </td>
-        <td className="py-3 px-4 text-sm text-slate-700 text-right w-28">
-            <span className="flex items-center justify-end gap-2">
-                {formatINR(calcLineAmount(item))}
-                {canDelete && (
-                    <button onClick={() => onDelete(item.id)} className="text-slate-300 hover:text-red-400 transition">
-                        <Trash2 size={14} />
-                    </button>
-                )}
-            </span>
-        </td>
-    </tr>
-);
-
-/** LineItemsSection — table with Add Row action (manual mode) */
-const LineItemsSection = ({ lineItems, onLineChange, onAddRow, onDeleteRow }) => (
-    <div className="bg-white rounded-xl border border-slate-100 p-6">
-        <div className="flex items-center justify-between mb-5">
-            <h2 className="text-base font-semibold text-slate-800">Line Items</h2>
-            <button
-                onClick={onAddRow}
-                className="flex items-center gap-1.5 text-sm text-slate-600 border border-slate-200 px-3 py-1.5 rounded-lg hover:bg-slate-50 transition"
-            >
-                <Plus size={14} />
-                Add Row
-            </button>
-        </div>
-        <table className="w-full">
-            <thead>
-                <tr className="border-b border-slate-100">
-                    <th className="pb-3 px-4 text-left text-xs font-semibold text-slate-400 w-8">#</th>
-                    <th className="pb-3 px-2 text-left text-xs font-semibold text-slate-400">Product / Description</th>
-                    <th className="pb-3 px-2 text-center text-xs font-semibold text-slate-400 w-20">Qty</th>
-                    <th className="pb-3 px-2 text-center text-xs font-semibold text-slate-400 w-28">Unit Price</th>
-                    <th className="pb-3 px-2 text-center text-xs font-semibold text-slate-400 w-28">GST%</th>
-                    <th className="pb-3 px-4 text-right text-xs font-semibold text-slate-400 w-28">Amount</th>
-                </tr>
-            </thead>
-            <tbody>
-                {lineItems.map((item, index) => (
-                    <LineItemRow
-                        key={item.id}
-                        item={item}
-                        index={index}
-                        onChange={onLineChange}
-                        onDelete={onDeleteRow}
-                        canDelete={lineItems.length > 1}
-                    />
-                ))}
-            </tbody>
-        </table>
-    </div>
-);
-
-/** DetailsSection — Valid Until + Notes (right panel, shared) */
-const DetailsSection = ({ validUntil, onValidUntilChange, notes, onNotesChange }) => (
-    <div className="bg-white rounded-xl border border-slate-100 p-6 space-y-5">
-        <h2 className="text-base font-semibold text-slate-800">Details</h2>
-        <div>
-            <label className="block text-sm text-slate-500 mb-1.5">Valid Until</label>
-            <input
-                type="date"
-                value={validUntil}
-                onChange={(e) => onValidUntilChange(e.target.value)}
-                className={inputCls}
-            />
-        </div>
-        <div>
-            <label className="block text-sm text-slate-500 mb-1.5">Notes</label>
-            <textarea
-                placeholder="Terms, delivery notes, etc."
-                value={notes}
-                onChange={(e) => onNotesChange(e.target.value)}
-                rows={4}
-                className={`${inputCls} resize-none`}
-            />
-        </div>
-    </div>
-);
-
-/** SummarySection — totals (right panel, shared) */
-const SummarySection = ({ subtotal, cgst, sgst, grandTotal }) => (
-    <div className="bg-white rounded-xl border border-slate-100 p-6">
-        <h2 className="text-base font-semibold text-slate-800 mb-4">Summary</h2>
-        <div className="space-y-2 text-sm">
-            <div className="flex justify-between text-slate-500">
-                <span>Subtotal</span><span>{formatINR(subtotal)}</span>
-            </div>
-            <div className="flex justify-between text-slate-500">
-                <span>CGST</span><span>{formatINR(cgst)}</span>
-            </div>
-            <div className="flex justify-between text-slate-500">
-                <span>SGST</span><span>{formatINR(sgst)}</span>
-            </div>
-            <div className="border-t border-slate-100 pt-3 mt-3 flex justify-between">
-                <span className="font-semibold text-slate-800">Grand Total</span>
-                <span className="font-bold text-blue-600 text-base">{formatINR(grandTotal)}</span>
-            </div>
-        </div>
-    </div>
-);
-
-// ════════════════════════════════════════════════════════════
-// AI GENERATOR TAB
-// ════════════════════════════════════════════════════════════
-
-/**
- * AiGeneratorTab
- * Step 1 — text area to describe requirements
- * Step 2 — preview generated line items (editable) before saving
- */
-const AiGeneratorTab = ({ onItemsGenerated }) => {
-    const [requirement, setRequirement] = useState("");
-    const [generating, setGenerating] = useState(false);
-    const [preview, setPreview] = useState(null); // null | { items: LineItem[] }
-
-    const handleGenerate = async () => {
-        if (!requirement.trim()) {
-            toast.error("Please describe the customer requirement.");
-            return;
-        }
-        setGenerating(true);
-        try {
-            const res = await fetch("/api/ai/generate-quotation", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ requirement }),
-            });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data?.message || "Generation failed");
-
-            // Expect: { items: [{ description, qty, unitPrice, gst }] }
-            const items = (data.items || []).map((it) => ({
-                ...defaultLineItem(),
-                description: it.description ?? "",
-                qty: it.qty ?? 1,
-                unitPrice: it.unitPrice ?? 0,
-                gst: it.gst ?? "18%",
-            }));
-            setPreview({ items });
-        } catch (err) {
-            toast.error(err.message || "Something went wrong.");
-        } finally {
-            setGenerating(false);
-        }
-    };
-
-    const handlePreviewChange = (id, field, value) =>
-        setPreview((prev) => ({
-            ...prev,
-            items: prev.items.map((it) => (it.id === id ? { ...it, [field]: value } : it)),
-        }));
-
-    const handlePreviewDelete = (id) =>
-        setPreview((prev) => ({
-            ...prev,
-            items: prev.items.filter((it) => it.id !== id),
-        }));
-
-    const handleUseItems = () => {
-        if (!preview?.items?.length) return;
-        onItemsGenerated(preview.items);
-        toast.success("Line items applied! Review and save.");
-    };
-
-    const handleReset = () => { setPreview(null); setRequirement(""); };
-
-    // ── Step 1: Input ────────────────────────────────────────
-    if (!preview) {
-        return (
-            <div className="bg-white rounded-xl border border-slate-100 p-6 space-y-5">
-                <div className="flex items-center gap-2">
-                    <Sparkles size={16} className="text-blue-500" />
-                    <h2 className="text-base font-semibold text-slate-800">Describe the Requirement</h2>
-                </div>
-
-                <p className="text-sm text-slate-400">
-                    Describe what the customer needs in plain language. The AI will match your products and fill in quantities and prices.
-                </p>
-
-                <textarea
-                    value={requirement}
-                    onChange={(e) => setRequirement(e.target.value)}
-                    placeholder={"e.g. Need 20 steel racks and 50 storage boxes for a warehouse setup"}
-                    rows={5}
-                    className={`${inputCls} resize-none`}
-                />
-
-                <button
-                    onClick={handleGenerate}
-                    disabled={generating}
-                    className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-medium px-5 py-2.5 rounded-lg transition-colors"
-                >
-                    <Sparkles size={14} />
-                    {generating ? "Generating..." : "Generate Quotation"}
-                </button>
-            </div>
-        );
-    }
-
-    // ── Step 2: Preview ──────────────────────────────────────
-    const previewSubtotal = preview.items.reduce((s, it) => s + calcLineAmount(it), 0);
-    const previewGst = preview.items.reduce((s, it) => s + calcLineAmount(it) * parseGst(it.gst), 0);
-    const previewTotal = previewSubtotal + previewGst;
-
-    return (
-        <div className="space-y-5">
-            {/* Generated items table */}
-            <div className="bg-white rounded-xl border border-slate-100 p-6">
-                <div className="flex items-center justify-between mb-5">
-                    <div className="flex items-center gap-2">
-                        <Sparkles size={15} className="text-blue-500" />
-                        <h2 className="text-base font-semibold text-slate-800">Generated Items</h2>
-                        <span className="text-xs text-slate-400 bg-slate-50 border border-slate-100 px-2 py-0.5 rounded-full">
-                            Review & edit before saving
-                        </span>
-                    </div>
-                    <button
-                        onClick={handleReset}
-                        className="text-xs text-slate-400 hover:text-slate-600 transition underline underline-offset-2"
-                    >
-                        Start over
-                    </button>
-                </div>
-
-                <table className="w-full">
-                    <thead>
-                        <tr className="border-b border-slate-100">
-                            <th className="pb-3 px-4 text-left text-xs font-semibold text-slate-400 w-8">#</th>
-                            <th className="pb-3 px-2 text-left text-xs font-semibold text-slate-400">Product / Description</th>
-                            <th className="pb-3 px-2 text-center text-xs font-semibold text-slate-400 w-20">Qty</th>
-                            <th className="pb-3 px-2 text-center text-xs font-semibold text-slate-400 w-28">Unit Price</th>
-                            <th className="pb-3 px-2 text-center text-xs font-semibold text-slate-400 w-28">GST%</th>
-                            <th className="pb-3 px-4 text-right text-xs font-semibold text-slate-400 w-28">Amount</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {preview.items.map((item, index) => (
-                            <LineItemRow
-                                key={item.id}
-                                item={item}
-                                index={index}
-                                onChange={handlePreviewChange}
-                                onDelete={handlePreviewDelete}
-                                canDelete={preview.items.length > 1}
-                            />
-                        ))}
-                    </tbody>
-                </table>
-
-                {/* Quick total */}
-                <div className="mt-4 pt-4 border-t border-slate-100 flex justify-end">
-                    <div className="text-sm space-y-1 text-right">
-                        <p className="text-slate-500">Subtotal: <span className="font-medium text-slate-700">{formatINR(previewSubtotal)}</span></p>
-                        <p className="text-slate-500">GST: <span className="font-medium text-slate-700">{formatINR(previewGst)}</span></p>
-                        <p className="text-slate-800 font-semibold">Grand Total: <span className="text-blue-600 text-base">{formatINR(previewTotal)}</span></p>
-                    </div>
-                </div>
-            </div>
-
-            {/* Apply CTA */}
-            <button
-                onClick={handleUseItems}
-                className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium py-3 rounded-xl transition-colors"
-            >
-                <ClipboardList size={15} />
-                Apply to Quotation Form
-            </button>
-        </div>
-    );
-};
-
-// ════════════════════════════════════════════════════════════
-// PAGE COMPONENT
-// ════════════════════════════════════════════════════════════
 const NewQuotation = () => {
-    const router = useRouter();
     const dispatch = useDispatch();
+    const router = useRouter();
 
-    const [activeTab, setActiveTab] = useState("manual"); // "manual" | "ai"
-    const [customerQuery, setCustomerQuery] = useState("");
-    const [selectedCustomer, setSelectedCustomer] = useState(null);
-    const [lineItems, setLineItems] = useState([defaultLineItem()]);
-    const [validUntil, setValidUntil] = useState("");
-    const [notes, setNotes] = useState("");
-    const [loading, setLoading] = useState(false);
+    const customers = useSelector((state) => state.customer?.list ?? []);
+    const products = useSelector((state) => state.product?.list ?? []);
 
-    // ── Line item handlers ──────────────────────────────────
-    const handleLineChange = (id, field, value) =>
-        setLineItems((prev) =>
-            prev.map((item) => (item.id === id ? { ...item, [field]: value } : item))
-        );
-    const handleAddRow = () => setLineItems((prev) => [...prev, defaultLineItem()]);
-    const handleDeleteRow = (id) => setLineItems((prev) => prev.filter((item) => item.id !== id));
+    const [customerId, setCustomerId] = useState("");
+    const [requirement, setRequirement] = useState("");
+    const [discount, setDiscount] = useState(0);
+    const [tax, setTax] = useState(18);
 
-    // Called when AI tab "Apply to Quotation Form" is clicked
-    const handleAiItemsGenerated = (items) => {
-        setLineItems(items);
-        setActiveTab("manual"); // switch to manual tab so user can review + save
-    };
+    const [lineItems, setLineItems] = useState([]); // { product_id, productName, quantity, unitPrice, gstRate, fromAi }
+    const [manualProductId, setManualProductId] = useState("");
+    const [manualQty, setManualQty] = useState(1);
 
-    // ── Summary ─────────────────────────────────────────────
-    const subtotal = lineItems.reduce((sum, item) => sum + calcLineAmount(item), 0);
-    const totalGst = lineItems.reduce((sum, item) => sum + calcLineAmount(item) * parseGst(item.gst), 0);
-    const cgst = totalGst / 2;
-    const sgst = totalGst / 2;
-    const grandTotal = subtotal + totalGst;
+    const [aiReview, setAiReview] = useState(null); // { items, unmatched_products }
+    const [aiLoading, setAiLoading] = useState(false);
+    const [aiError, setAiError] = useState("");
+    const [activeMode, setActiveMode] = useState("ai"); // "ai" | "manual"
 
-    // ── Save ─────────────────────────────────────────────────
-    const handleSaveAsDraft = () => {
-        if (!selectedCustomer && !customerQuery.trim()) {
-            toast.error("Please select or enter a customer.");
-            return;
-        }
-        setLoading(true);
-        const payload = {
-            customer: selectedCustomer || { name: customerQuery.trim() },
-            lineItems: lineItems.map(({ id, ...rest }) => rest),
-            validUntil,
-            notes,
-            status: "draft",
+    const [loadingLookups, setLoadingLookups] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [createdQuotationId, setCreatedQuotationId] = useState(null);
+
+    // ── Load customers + products ─────────────────────────────
+    useEffect(() => {
+        let pending = 2;
+        const done = () => {
+            pending -= 1;
+            if (pending <= 0) setLoadingLookups(false);
         };
+
         dispatch(
-            createQuotation({
-                param: payload,
-                onCreateQuotationSuccess: (response) => {
-                    setLoading(false);
-                    toast.success(response?.message || "Quotation saved as draft.");
-                    router.push("/dashboard/quotations");
+            fetchCustomers({
+                param: { limit: 1000 },
+                onFetchCustomersSuccess: done,
+                onFetchCustomersFailure: done,
+                onFetchCustomersError: done,
+            })
+        );
+        dispatch(
+            fetchProducts({
+                param: { limit: 1000 },
+                onFetchProductsSuccess: done,
+                onFetchProductsFailure: done,
+                onFetchProductsError: done,
+            })
+        );
+    }, [dispatch]);
+
+    // ── AI Generate ────────────────────────────────────────────
+    const handleGenerate = () => {
+        const trimmed = requirement.trim();
+        if (!trimmed) return;
+
+        setAiLoading(true);
+        setAiError("");
+        setAiReview(null);
+
+        dispatch(
+            generateAiQuotation({
+                param: { requirement: trimmed },
+                onGenerateAiQuotationSuccess: (data) => {
+                    setAiLoading(false);
+                    setAiReview(data);
+                    if ((data?.items || []).length === 0) {
+                        // NOTE: a fully-up-to-date backend returns
+                        // `unmatched_products` listing exactly which extracted
+                        // names didn't match your catalog. If your deployed
+                        // backend predates that field, this still tells the
+                        // user *something* useful instead of silently doing
+                        // nothing.
+                        const named = data?.unmatched_products?.length
+                            ? ` (${data.unmatched_products.join(", ")})`
+                            : "";
+                        toast.error(
+                            `No matching products found in your catalog${named}. Add them as products first, or use the Manual tab.`
+                        );
+                    }
                 },
-                onCreateQuotationFailure: () => { setLoading(false); toast.error("Failed to save. Please try again."); },
-                onCreateQuotationError: () => { setLoading(false); toast.error("Something went wrong. Please try again."); },
+                onGenerateAiQuotationFailure: (data) => {
+                    setAiLoading(false);
+                    setAiError(data?.detail || "AI matching failed. Please try again or add items manually.");
+                },
+                onGenerateAiQuotationError: (error) => {
+                    setAiLoading(false);
+                    // Backend returns a real reason via HTTPException detail
+                    // (see ai_quotation.py / quotation_ai_service.py fixes) —
+                    // surface that instead of a generic message.
+                    const detail = error?.response?.data?.detail;
+                    setAiError(detail || "AI matching failed. Please try again or add items manually.");
+                },
             })
         );
     };
 
-    // ── Render ───────────────────────────────────────────────
+    const handleAddAiItemsToQuotation = () => {
+        if (!aiReview?.items?.length) return;
+
+        setLineItems((prev) => {
+            const next = [...prev];
+            aiReview.items.forEach((item) => {
+                const existingIdx = next.findIndex((li) => li.product_id === item.product_id);
+                if (existingIdx >= 0) {
+                    next[existingIdx] = {
+                        ...next[existingIdx],
+                        quantity: next[existingIdx].quantity + item.quantity,
+                    };
+                } else {
+                    next.push({
+                        product_id: item.product_id,
+                        productName: item.product_name,
+                        quantity: item.quantity,
+                        unitPrice: item.unit_price,
+                        fromAi: true,
+                    });
+                }
+            });
+            return next;
+        });
+
+        toast.success(`${aiReview.items.length} item(s) added to quotation.`);
+        setAiReview(null);
+        setRequirement("");
+    };
+
+    // ── Manual add ─────────────────────────────────────────────
+    const handleManualAdd = () => {
+        if (!manualProductId || manualQty <= 0) return;
+        const product = products.find((p) => String(p.id) === String(manualProductId));
+        if (!product) return;
+
+        setLineItems((prev) => {
+            const existingIdx = prev.findIndex((li) => li.product_id === product.id);
+            if (existingIdx >= 0) {
+                const next = [...prev];
+                next[existingIdx] = {
+                    ...next[existingIdx],
+                    quantity: next[existingIdx].quantity + Number(manualQty),
+                };
+                return next;
+            }
+            return [
+                ...prev,
+                {
+                    product_id: product.id,
+                    productName: product.productName,
+                    quantity: Number(manualQty),
+                    unitPrice: product.basePrice,
+                    fromAi: false,
+                },
+            ];
+        });
+
+        setManualProductId("");
+        setManualQty(1);
+    };
+
+    const handleQtyChange = (productId, qty) => {
+        setLineItems((prev) =>
+            prev.map((li) => (li.product_id === productId ? { ...li, quantity: Math.max(1, Number(qty) || 1) } : li))
+        );
+    };
+
+    const handleRemoveItem = (productId) => {
+        setLineItems((prev) => prev.filter((li) => li.product_id !== productId));
+    };
+
+    // ── Totals (live summary) ───────────────────────────────────
+    const subtotal = useMemo(
+        () => lineItems.reduce((sum, li) => sum + li.quantity * li.unitPrice, 0),
+        [lineItems]
+    );
+    const taxAmount = useMemo(
+        () => ((subtotal - Number(discount || 0)) * Number(tax || 0)) / 100,
+        [subtotal, discount, tax]
+    );
+    const grandTotal = subtotal - Number(discount || 0) + taxAmount;
+    const halfTax = taxAmount / 2;
+
+    // ── Save ─────────────────────────────────────────────────
+    const canSave = Boolean(customerId) && lineItems.length > 0 && !saving;
+
+    const handleSave = () => {
+        if (!canSave) return;
+        setSaving(true);
+
+        dispatch(
+            createQuotation({
+                param: {
+                    customer_id: Number(customerId),
+                    discount: Number(discount) || 0,
+                    tax: Number(tax) || 0,
+                    items: lineItems.map((li) => ({
+                        product_id: li.product_id,
+                        quantity: li.quantity,
+                    })),
+                },
+                onCreateQuotationSuccess: (quotation) => {
+                    setSaving(false);
+                    toast.success("Quotation saved as draft.");
+                    setCreatedQuotationId(quotation.id);
+                },
+                onCreateQuotationFailure: (data) => {
+                    setSaving(false);
+                    toast.error(data?.detail || "Failed to save quotation.");
+                },
+                onCreateQuotationError: () => {
+                    setSaving(false);
+                    toast.error("Something went wrong. Please try again.");
+                },
+            })
+        );
+    };
+
+    const handleCloseViewModal = () => {
+        setCreatedQuotationId(null);
+        router.push("/quotations");
+    };
+
     return (
         <AppShell>
             <div className="flex-1 p-8 bg-[#F0EFEB] min-h-screen">
-                {/* Header */}
-                <div className="flex items-center justify-between mb-8">
-                    <h1 className="text-2xl font-bold text-slate-800">New Quotation</h1>
-                    <TabSwitcher active={activeTab} onChange={setActiveTab} />
-                </div>
+                <h1 className="text-2xl font-bold text-slate-800 mb-6">New Quotation</h1>
 
-                <div className="grid grid-cols-[1fr_340px] gap-5 items-start">
-                    {/* ── Left column ─────────────────────────────── */}
-                    <div className="space-y-5">
-                        {activeTab === "manual" ? (
-                            <>
-                                <CustomerSection
-                                    value={customerQuery}
-                                    onChange={(val) => { setCustomerQuery(val); setSelectedCustomer(null); }}
+                <div className="grid grid-cols-[1fr_340px] gap-4">
+                    {/* ── Left column ─────────────────────────── */}
+                    <div className="space-y-4">
+                        {/* Customer */}
+                        <div className="bg-white rounded-xl border border-slate-100 p-6">
+                            <label className="block text-sm font-semibold text-slate-800 mb-2">Customer</label>
+                            {loadingLookups ? (
+                                <div className="h-10 bg-slate-100 rounded-lg animate-pulse" />
+                            ) : (
+                                <select
+                                    value={customerId}
+                                    onChange={(e) => setCustomerId(e.target.value)}
+                                    className={inputCls}
+                                >
+                                    <option value="">Select a customer...</option>
+                                    {customers.map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                            {c.companyName}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
+                            {customers.length === 0 && !loadingLookups && (
+                                <p className="text-xs text-amber-600 mt-2">
+                                    No customers yet — add one from the Customers page first.
+                                </p>
+                            )}
+                        </div>
+
+                        {/* Mode tabs */}
+                        <div className="bg-white rounded-xl border border-slate-100 p-2 flex items-center gap-1.5">
+                            <button
+                                onClick={() => setActiveMode("ai")}
+                                className={`flex items-center justify-center gap-1.5 flex-1 text-sm font-medium px-4 py-2.5 rounded-lg transition-colors ${activeMode === "ai"
+                                        ? "bg-blue-600 text-white"
+                                        : "text-slate-600 hover:bg-slate-50"
+                                    }`}
+                            >
+                                <Sparkles size={14} /> AI Generate
+                            </button>
+                            <button
+                                onClick={() => setActiveMode("manual")}
+                                className={`flex items-center justify-center gap-1.5 flex-1 text-sm font-medium px-4 py-2.5 rounded-lg transition-colors ${activeMode === "manual"
+                                        ? "bg-blue-600 text-white"
+                                        : "text-slate-600 hover:bg-slate-50"
+                                    }`}
+                            >
+                                <Plus size={14} /> Manual
+                            </button>
+                        </div>
+
+                        {/* AI Generator */}
+                        {activeMode === "ai" && (
+                            <div className="bg-white rounded-xl border border-slate-100 p-6">
+                                <div className="flex items-center gap-2 mb-3">
+                                    <Sparkles size={16} className="text-blue-500" />
+                                    <h2 className="text-sm font-semibold text-slate-800">AI Generator</h2>
+                                </div>
+                                <textarea
+                                    rows={3}
+                                    placeholder="e.g. Need 20 steel racks and 50 storage boxes"
+                                    value={requirement}
+                                    onChange={(e) => setRequirement(e.target.value)}
+                                    className={`${inputCls} resize-none mb-3`}
                                 />
-                                <LineItemsSection
-                                    lineItems={lineItems}
-                                    onLineChange={handleLineChange}
-                                    onAddRow={handleAddRow}
-                                    onDeleteRow={handleDeleteRow}
-                                />
-                            </>
-                        ) : (
-                            <>
-                                <CustomerSection
-                                    value={customerQuery}
-                                    onChange={(val) => { setCustomerQuery(val); setSelectedCustomer(null); }}
-                                />
-                                <AiGeneratorTab onItemsGenerated={handleAiItemsGenerated} />
-                            </>
+                                <button
+                                    onClick={handleGenerate}
+                                    disabled={!requirement.trim() || aiLoading}
+                                    className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium px-4 py-2.5 rounded-lg transition-colors"
+                                >
+                                    <Sparkles size={14} />
+                                    {aiLoading ? "Generating..." : "Generate Line Items"}
+                                </button>
+                                <p className="text-xs text-slate-400 text-center mt-2">
+                                    AI matches your product catalog and fills in quantities, prices, and GST automatically.
+                                </p>
+
+                                {aiError && (
+                                    <div className="mt-4 flex items-start gap-2 bg-amber-50 border border-amber-100 rounded-lg px-4 py-3">
+                                        <AlertTriangle size={15} className="text-amber-500 mt-0.5 shrink-0" />
+                                        <p className="text-sm text-amber-700">{aiError}</p>
+                                    </div>
+                                )}
+
+                                {/* Visible even on a stale deploy missing unmatched_products,
+                                since we infer the empty case from items.length === 0. */}
+                                {aiReview && (aiReview.items || []).length === 0 && (
+                                    <div className="mt-4 flex items-start gap-2 bg-amber-50 border border-amber-100 rounded-lg px-4 py-3">
+                                        <AlertTriangle size={15} className="text-amber-500 mt-0.5 shrink-0" />
+                                        <div className="text-sm text-amber-700">
+                                            <p className="font-medium">No matching products found in your catalog.</p>
+                                            {aiReview.unmatched_products?.length > 0 ? (
+                                                <p className="mt-1">
+                                                    Looked for: {aiReview.unmatched_products.join(", ")}. Add these as
+                                                    products first, or switch to the Manual tab.
+                                                </p>
+                                            ) : (
+                                                <p className="mt-1">
+                                                    The AI extracted item names that don&apos;t match anything in your
+                                                    product list yet. Add matching products first, or switch to the
+                                                    Manual tab to add items directly.
+                                                </p>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
                         )}
+
+                        {/* Manual add */}
+                        {activeMode === "manual" && (
+                            <div className="bg-white rounded-xl border border-slate-100 p-6">
+                                <h2 className="text-sm font-semibold text-slate-800 mb-3">Add Product Manually</h2>
+                                <div className="flex items-center gap-3">
+                                    <select
+                                        value={manualProductId}
+                                        onChange={(e) => setManualProductId(e.target.value)}
+                                        disabled={loadingLookups}
+                                        className={`${inputCls} flex-1 disabled:opacity-50`}
+                                    >
+                                        <option value="">
+                                            {loadingLookups ? "Loading products..." : "Select a product..."}
+                                        </option>
+                                        {products.map((p) => (
+                                            <option key={p.id} value={p.id}>
+                                                {p.productName} — {formatINR(p.basePrice)}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        value={manualQty}
+                                        onChange={(e) => setManualQty(e.target.value)}
+                                        disabled={loadingLookups}
+                                        className={`${inputCls} w-24 disabled:opacity-50`}
+                                    />
+                                    <button
+                                        onClick={handleManualAdd}
+                                        disabled={!manualProductId || loadingLookups}
+                                        className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white text-sm font-medium px-4 py-2.5 rounded-lg transition-colors"
+                                    >
+                                        <Plus size={14} /> Add
+                                    </button>
+                                </div>
+                                {products.length === 0 && (
+                                    <p className="text-xs text-amber-600 mt-3">
+                                        No products in your catalog yet — add one from the Products page first.
+                                    </p>
+                                )}
+                            </div>
+                        )}
+
+                        {/* AI Review (only relevant while on the AI tab) */}
+                        {activeMode === "ai" && aiReview && aiReview.items?.length > 0 && (
+                            <div className="bg-white rounded-xl border border-slate-100 overflow-hidden">
+                                <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+                                    <div>
+                                        <h2 className="text-sm font-semibold text-slate-800">Review Generated Items</h2>
+                                        <p className="text-xs text-slate-400 mt-0.5">
+                                            {aiReview.items.length} item(s) found — click the button to add them to your quotation
+                                        </p>
+                                    </div>
+                                    <button
+                                        onClick={handleAddAiItemsToQuotation}
+                                        className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+                                    >
+                                        <CheckCircle2 size={14} /> Add to Quotation
+                                    </button>
+                                </div>
+                                <table className="w-full text-sm">
+                                    <thead>
+                                        <tr className="text-left text-xs text-slate-400 border-b border-slate-100">
+                                            <th className="px-6 py-2.5 font-medium">Description</th>
+                                            <th className="px-6 py-2.5 font-medium text-right">Qty</th>
+                                            <th className="px-6 py-2.5 font-medium text-right">Unit Price</th>
+                                            <th className="px-6 py-2.5 font-medium text-right">Amount</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {aiReview.items.map((item) => (
+                                            <tr key={item.product_id} className="border-b border-slate-50 last:border-none">
+                                                <td className="px-6 py-3">
+                                                    <span className="font-medium text-slate-800">{item.product_name}</span>
+                                                    <span className="ml-2 text-xs bg-green-50 text-green-600 px-1.5 py-0.5 rounded">
+                                                        from catalog
+                                                    </span>
+                                                </td>
+                                                <td className="px-6 py-3 text-right">{item.quantity}</td>
+                                                <td className="px-6 py-3 text-right">{formatINR(item.unit_price)}</td>
+                                                <td className="px-6 py-3 text-right font-medium">
+                                                    {formatINR(item.line_total)}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                                {aiReview.unmatched_products?.length > 0 && (
+                                    <div className="px-6 py-3 bg-amber-50 border-t border-amber-100 text-xs text-amber-700">
+                                        Not found in your catalog: {aiReview.unmatched_products.join(", ")}. Add these
+                                        products first, or include them manually below.
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {/* Line items table */}
+                        <div className="bg-white rounded-xl border border-slate-100 overflow-hidden">
+                            <div className="px-6 py-4 border-b border-slate-100">
+                                <h2 className="text-sm font-semibold text-slate-800">Quotation Items</h2>
+                            </div>
+                            {lineItems.length === 0 ? (
+                                <div className="px-6 py-10 text-center text-sm text-slate-400">
+                                    No items yet. Use the AI Generator or add products manually above.
+                                </div>
+                            ) : (
+                                <table className="w-full text-sm">
+                                    <thead>
+                                        <tr className="text-left text-xs text-slate-400 border-b border-slate-100">
+                                            <th className="px-6 py-2.5 font-medium">Description</th>
+                                            <th className="px-6 py-2.5 font-medium text-right">Qty</th>
+                                            <th className="px-6 py-2.5 font-medium text-right">Unit Price</th>
+                                            <th className="px-6 py-2.5 font-medium text-right">Amount</th>
+                                            <th className="px-6 py-2.5 w-10" />
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {lineItems.map((li) => (
+                                            <tr key={li.product_id} className="border-b border-slate-50 last:border-none">
+                                                <td className="px-6 py-3 font-medium text-slate-800">{li.productName}</td>
+                                                <td className="px-6 py-3 text-right">
+                                                    <input
+                                                        type="number"
+                                                        min={1}
+                                                        value={li.quantity}
+                                                        onChange={(e) => handleQtyChange(li.product_id, e.target.value)}
+                                                        className="w-16 text-right text-sm border border-slate-200 rounded-md px-2 py-1"
+                                                    />
+                                                </td>
+                                                <td className="px-6 py-3 text-right">{formatINR(li.unitPrice)}</td>
+                                                <td className="px-6 py-3 text-right font-medium">
+                                                    {formatINR(li.quantity * li.unitPrice)}
+                                                </td>
+                                                <td className="px-6 py-3 text-right">
+                                                    <button
+                                                        onClick={() => handleRemoveItem(li.product_id)}
+                                                        className="p-1.5 rounded text-slate-400 hover:text-red-600 hover:bg-red-50"
+                                                    >
+                                                        <Trash2 size={13} />
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            )}
+                        </div>
                     </div>
 
-                    {/* ── Right column (always visible) ───────────── */}
+                    {/* ── Right column: Summary ──────────────── */}
                     <div className="space-y-4">
-                        <DetailsSection
-                            validUntil={validUntil}
-                            onValidUntilChange={setValidUntil}
-                            notes={notes}
-                            onNotesChange={setNotes}
-                        />
-                        <SummarySection
-                            subtotal={subtotal}
-                            cgst={cgst}
-                            sgst={sgst}
-                            grandTotal={grandTotal}
-                        />
-                        {/* Save button only shown on Manual tab (AI tab has its own Apply CTA) */}
-                        {activeTab === "manual" && (
-                            <button
-                                onClick={handleSaveAsDraft}
-                                disabled={loading}
-                                className="w-full flex items-center justify-center gap-2 bg-blue-500 hover:bg-blue-600 disabled:opacity-60 text-white text-sm font-medium py-3 rounded-xl transition-colors"
-                            >
-                                <Save size={15} />
-                                {loading ? "Saving..." : "Save as Draft"}
-                            </button>
+                        <div className="bg-white rounded-xl border border-slate-100 p-6">
+                            <h2 className="text-base font-semibold text-slate-800 mb-4">Summary</h2>
+
+                            <div className="grid grid-cols-2 gap-3 mb-4">
+                                <div>
+                                    <label className="block text-xs text-slate-500 mb-1.5">Discount (₹)</label>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        value={discount}
+                                        onChange={(e) => setDiscount(e.target.value)}
+                                        className="w-full text-sm px-3 py-2 rounded-lg border border-slate-200 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs text-slate-500 mb-1.5">GST (%)</label>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        value={tax}
+                                        onChange={(e) => setTax(e.target.value)}
+                                        className="w-full text-sm px-3 py-2 rounded-lg border border-slate-200 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="space-y-2.5 text-sm border-t border-slate-100 pt-4">
+                                <div className="flex items-center justify-between">
+                                    <span className="text-slate-500">Subtotal</span>
+                                    <span className="font-medium text-slate-800">{formatINR(subtotal)}</span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                    <span className="text-slate-500">CGST</span>
+                                    <span className="font-medium text-slate-800">{formatINR(halfTax)}</span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                    <span className="text-slate-500">SGST</span>
+                                    <span className="font-medium text-slate-800">{formatINR(halfTax)}</span>
+                                </div>
+                                <div className="border-t border-slate-100 pt-2.5 flex items-center justify-between">
+                                    <span className="font-semibold text-slate-800">Grand Total</span>
+                                    <span className="font-semibold text-blue-600">{formatINR(grandTotal)}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <button
+                            onClick={handleSave}
+                            disabled={!canSave}
+                            className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium px-4 py-3 rounded-lg transition-colors"
+                        >
+                            <Save size={15} />
+                            {saving ? "Saving..." : "Save as Draft"}
+                        </button>
+                        {!customerId && (
+                            <p className="text-xs text-slate-400 text-center">Select a customer to enable saving.</p>
+                        )}
+                        {customerId && lineItems.length === 0 && (
+                            <p className="text-xs text-slate-400 text-center">
+                                Generate items or add at least one product to enable saving.
+                            </p>
                         )}
                     </div>
                 </div>
             </div>
+
+            {/* Case-1 popup: shows the newly created quotation immediately */}
+            {createdQuotationId && (
+                <QuotationViewModal quotationId={createdQuotationId} onClose={handleCloseViewModal} />
+            )}
         </AppShell>
     );
 };

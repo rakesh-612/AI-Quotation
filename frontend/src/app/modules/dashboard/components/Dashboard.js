@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
+import { toast } from "react-hot-toast";
 import {
     TrendingUp,
     CheckCircle,
@@ -10,51 +12,27 @@ import {
     Plus,
     ArrowUpRight,
 } from "lucide-react";
+import { fetchDashboardSummary, fetchStatusSummary, fetchRecentQuotations } from "@/app/slices/DashboardSlice/DashboardSlice";
+import { fetchCustomers } from "@/app/slices/CustomerSlice/CustomerSlice";
 import AppShell from "../../sidebar/components/Sidebar";
 
-// ── Stat card config ─────────────────────────────────────────
-const STAT_CARDS = [
-    {
-        label: "TOTAL QUOTES",
-        value: 0,
-        icon: FileStack,
-        iconClass: "text-blue-400 bg-blue-50",
-        valueClass: "text-slate-800",
-    },
-    {
-        label: "ACCEPTED",
-        value: 0,
-        icon: CheckCircle,
-        iconClass: "text-green-500 bg-green-50",
-        valueClass: "text-green-600",
-    },
-    {
-        label: "PENDING",
-        value: 0,
-        icon: Clock,
-        iconClass: "text-orange-400 bg-orange-50",
-        valueClass: "text-orange-500",
-    },
-    {
-        label: "REVENUE THIS MONTH",
-        value: "₹0.00",
-        icon: TrendingUp,
-        iconClass: "text-blue-500 bg-blue-50",
-        valueClass: "text-slate-800",
-        isRevenue: true,
-    },
-];
+const formatINR = (val) =>
+    `₹${Number(val || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // ── Stat Card ────────────────────────────────────────────────
-const StatCard = ({ label, value, icon: Icon, iconClass, valueClass, isRevenue }) => (
+const StatCard = ({ label, value, icon: Icon, iconClass, valueClass, isRevenue, loading }) => (
     <div className="bg-white rounded-xl border border-slate-100 p-5 flex items-center justify-between">
-        <div>
+        <div className="min-w-0">
             <p className="text-xs font-semibold tracking-widest text-slate-400 mb-2">{label}</p>
-            <p className={`font-semibold ${isRevenue ? "text-2xl" : "text-3xl"} ${valueClass}`}>
-                {value}
-            </p>
+            {loading ? (
+                <div className={`animate-pulse h-7 rounded bg-slate-100 ${isRevenue ? "w-28" : "w-14"}`} />
+            ) : (
+                <p className={`font-semibold ${isRevenue ? "text-2xl" : "text-3xl"} ${valueClass}`}>
+                    {value}
+                </p>
+            )}
         </div>
-        <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${iconClass}`}>
+        <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${iconClass}`}>
             <Icon size={20} />
         </div>
     </div>
@@ -72,13 +50,162 @@ const EmptyState = ({ message, linkText, onLinkClick }) => (
     </div>
 );
 
+// ── Status row (for "By Status" panel) ───────────────────────
+const STATUS_ROW_STYLES = {
+    draft: "bg-slate-100 text-slate-500",
+    sent: "bg-blue-50  text-blue-600",
+    approved: "bg-green-50 text-green-600",
+    rejected: "bg-red-50   text-red-500",
+};
+
+const StatusRow = ({ label, count }) => (
+    <div className="flex items-center justify-between py-2.5">
+        <span className={`text-xs font-medium px-2.5 py-1 rounded-full capitalize ${STATUS_ROW_STYLES[label] ?? STATUS_ROW_STYLES.draft}`}>
+            {label}
+        </span>
+        <span className="text-sm font-semibold text-slate-700">{count}</span>
+    </div>
+);
+
+// ── Recent quotation row ─────────────────────────────────────
+const RecentQuotationRow = ({ quotation, customerName, onClick }) => (
+    <div
+        onClick={() => onClick(quotation)}
+        className="flex items-center justify-between py-3 border-b border-slate-50 last:border-none hover:bg-slate-50 cursor-pointer transition px-1 -mx-1 rounded"
+    >
+        <div>
+            <p className="text-sm font-semibold text-slate-800">{quotation.quoteNumber}</p>
+            <p className="text-xs text-slate-400">{customerName}</p>
+        </div>
+        <span className="text-sm font-medium text-slate-700">{formatINR(quotation.grandTotal)}</span>
+    </div>
+);
+
 // ── Main Dashboard ───────────────────────────────────────────
 const Dashboard = () => {
-    
+
     const router = useRouter();
+    const dispatch = useDispatch();
+
+    const summary = useSelector((state) => state.dashboard?.summary);
+    const statusSummary = useSelector((state) => state.dashboard?.statusSummary);
+    const recentQuotations = useSelector((state) => state.dashboard?.recentQuotations ?? []);
+    const customers = useSelector((state) => state.customer?.list ?? []);
+
+    const [loadingRecent, setLoadingRecent] = useState(true);
+    const [loadingStatus, setLoadingStatus] = useState(true);
+    const [loadingSummary, setLoadingSummary] = useState(true);
 
     const handleNewQuotation = () => router.push("/new-quotation");
-    
+
+    useEffect(() => {
+        dispatch(fetchDashboardSummary({
+            onFetchDashboardSummarySuccess: () => setLoadingSummary(false),
+            onFetchDashboardSummaryFailure: () => { setLoadingSummary(false); toast.error("Failed to load dashboard summary."); },
+            onFetchDashboardSummaryError: () => { setLoadingSummary(false); toast.error("Something went wrong loading the dashboard."); },
+        }));
+
+        dispatch(fetchStatusSummary({
+            onFetchStatusSummarySuccess: () => setLoadingStatus(false),
+            onFetchStatusSummaryFailure: () => setLoadingStatus(false),
+            onFetchStatusSummaryError: () => setLoadingStatus(false),
+        }));
+
+        dispatch(fetchRecentQuotations({
+            param: { limit: 5 },
+            onFetchRecentQuotationsSuccess: () => setLoadingRecent(false),
+            onFetchRecentQuotationsFailure: () => setLoadingRecent(false),
+            onFetchRecentQuotationsError: () => setLoadingRecent(false),
+        }));
+
+        // Recent Quotations only carries customer_id from the backend; we
+        // need the customer list loaded so we can resolve a display name
+        // (see customerLookup below). Fetched here rather than relying on
+        // the user having already visited the Customers page first.
+        dispatch(fetchCustomers({
+            param: { limit: 1000 },
+            onFetchCustomersSuccess: () => { },
+            onFetchCustomersFailure: () => { },
+            onFetchCustomersError: () => { },
+        }));
+    }, [dispatch]);
+
+    // customer_id -> company name. Built from live Redux state (not baked
+    // into the fetchRecentQuotations dispatch) so it stays correct
+    // regardless of whether customers or quotations finish loading first.
+    const customerLookup = customers.reduce((acc, c) => {
+        const id = c._id || c.id;
+        acc[id] = c.companyName;
+        return acc;
+    }, {});
+
+    const resolveCustomerName = (quotation) =>
+        customerLookup[quotation.customerId] || quotation.customerName || `Customer #${quotation.customerId}`;
+
+    // NOTE: the backend /dashboard/summary endpoint does not break quotations
+    // down by accepted/pending — that breakdown comes from /dashboard/status-summary
+    // (draft, sent, approved, rejected). "Pending" here is draft + sent combined,
+    // since the backend has no single "pending" status of its own.
+    //
+    // KNOWN_STATUSES below is the exhaustive set this calculation assumes.
+    // If the backend ever adds a real "pending" (or any other) status,
+    // this won't double-count it silently — it'll show up as an
+    // "unrecognized status" warning below instead of corrupting the number.
+    const KNOWN_STATUSES = ["draft", "sent", "approved", "rejected"];
+    if (process.env.NODE_ENV !== "production" && statusSummary) {
+        const unknown = Object.keys(statusSummary).filter((k) => !KNOWN_STATUSES.includes(k));
+        if (unknown.length) {
+            console.warn(
+                `Dashboard: status-summary returned unrecognized status key(s) [${unknown.join(", ")}]. ` +
+                `pendingCount (draft + sent) and the "By Status" panel may need updating.`
+            );
+        }
+    }
+    const pendingCount = (statusSummary?.draft ?? 0) + (statusSummary?.sent ?? 0);
+
+    const statCards = [
+        {
+            label: "TOTAL QUOTES",
+            value: summary?.totalQuotations ?? 0,
+            icon: FileStack,
+            iconClass: "text-blue-400 bg-blue-50",
+            valueClass: "text-slate-800",
+            loading: loadingSummary,
+        },
+        {
+            label: "ACCEPTED",
+            value: statusSummary?.approved ?? 0,
+            icon: CheckCircle,
+            iconClass: "text-green-500 bg-green-50",
+            valueClass: "text-green-600",
+            loading: loadingStatus,
+        },
+        {
+            label: "PENDING",
+            value: pendingCount,
+            icon: Clock,
+            iconClass: "text-orange-400 bg-orange-50",
+            valueClass: "text-orange-500",
+            loading: loadingStatus,
+        },
+        {
+            label: "TOTAL REVENUE",
+            value: formatINR(summary?.totalRevenue),
+            icon: TrendingUp,
+            iconClass: "text-blue-500 bg-blue-50",
+            valueClass: "text-slate-800",
+            isRevenue: true,
+            loading: loadingSummary,
+        },
+    ];
+
+    const statusRows = [
+        { label: "draft", count: statusSummary?.draft ?? 0 },
+        { label: "sent", count: statusSummary?.sent ?? 0 },
+        { label: "approved", count: statusSummary?.approved ?? 0 },
+        { label: "rejected", count: statusSummary?.rejected ?? 0 },
+    ];
+    const hasStatusData = statusRows.some((r) => r.count > 0);
 
     return (
         <AppShell>
@@ -100,7 +227,7 @@ const Dashboard = () => {
 
                 {/* Stat cards grid */}
                 <div className="grid grid-cols-4 gap-4 mb-6">
-                    {STAT_CARDS.map((card) => (
+                    {statCards.map((card) => (
                         <StatCard key={card.label} {...card} />
                     ))}
                 </div>
@@ -118,20 +245,56 @@ const Dashboard = () => {
                                 View all <ArrowUpRight size={13} />
                             </button>
                         </div>
-                        <div className="border-t border-slate-100 pt-4">
-                            <EmptyState
-                                message="No quotations yet."
-                                linkText="Create your first one."
-                                onLinkClick={handleNewQuotation}
-                            />
+                        <div className="border-t border-slate-100 pt-2">
+                            {loadingRecent ? (
+                                <div className="animate-pulse space-y-3 py-1">
+                                    {[...Array(5)].map((_, i) => (
+                                        <div key={i} className="flex items-center justify-between py-2">
+                                            <div className="space-y-1.5">
+                                                <div className="h-3.5 w-24 bg-slate-100 rounded" />
+                                                <div className="h-3 w-32 bg-slate-100 rounded" />
+                                            </div>
+                                            <div className="h-3.5 w-16 bg-slate-100 rounded" />
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : recentQuotations.length === 0 ? (
+                                <EmptyState
+                                    message="No quotations yet."
+                                    linkText="Create your first one."
+                                    onLinkClick={handleNewQuotation}
+                                />
+                            ) : (
+                                recentQuotations.map((q) => (
+                                    <RecentQuotationRow
+                                        key={q.id}
+                                        quotation={q}
+                                        customerName={resolveCustomerName(q)}
+                                        onClick={(quotation) => router.push(`/quotations/${quotation.id}`)}
+                                    />
+                                ))
+                            )}
                         </div>
                     </div>
 
                     {/* By Status */}
                     <div className="bg-white rounded-xl border border-slate-100 p-6">
                         <h2 className="text-base font-semibold text-slate-800 mb-4">By Status</h2>
-                        <div className="border-t border-slate-100 pt-4">
-                            <EmptyState message="No data yet" />
+                        <div className="border-t border-slate-100 pt-2">
+                            {loadingStatus ? (
+                                <div className="animate-pulse space-y-1 py-1">
+                                    {[...Array(4)].map((_, i) => (
+                                        <div key={i} className="flex items-center justify-between py-2.5">
+                                            <div className="h-5 w-16 bg-slate-100 rounded-full" />
+                                            <div className="h-3.5 w-6 bg-slate-100 rounded" />
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : !hasStatusData ? (
+                                <EmptyState message="No data yet" />
+                            ) : (
+                                statusRows.map((row) => <StatusRow key={row.label} {...row} />)
+                            )}
                         </div>
                     </div>
                 </div>

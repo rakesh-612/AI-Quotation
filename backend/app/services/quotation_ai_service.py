@@ -3,31 +3,53 @@
 # Handles AI quotation generation.
 # ============================================================
 
-# --- Third-party imports ---
 import json
 import os
+import re
 
 from dotenv import load_dotenv
-
 from langchain_groq import ChatGroq
 
-# Load environment variables
 load_dotenv()
 
-# Groq LLM
 llm = ChatGroq(model="llama-3.3-70b-versatile", api_key=os.getenv("GROQ_API_KEY"))
 
 
-# ============================================================
-# FUNCTION: extract_products
-# PURPOSE: Extract products and quantities from text
-# ============================================================
+class AIQuotationUnavailable(RuntimeError):
+    """Raised when the AI matching step itself cannot run (bad/missing key,
+    network failure, rate limit, etc.) — distinct from "AI ran fine but
+    found 0 products", which just returns an empty list."""
+    pass
+
+
 def extract_products(requirement: str):
+    """
+    Extract products and quantities from free-text requirement.
+
+    FIX: Groq frequently wraps JSON output in markdown fences or adds
+    commentary despite instructions not to. This now strips fences,
+    falls back to regex-extracting a [...] block if direct parsing fails,
+    validates each item has the required keys, and returns [] on
+    unrecoverable JSON failure instead of raising an unhandled
+    JSONDecodeError (which previously surfaced to the user as a raw 500).
+
+    FIX 2: the actual LLM call itself was not wrapped in any error
+    handling. A missing/invalid GROQ_API_KEY, network blip, or rate limit
+    used to raise straight through the router as an unhandled 500 with no
+    useful message. Now it raises AIQuotationUnavailable with a clear
+    reason, which the router turns into a proper 503.
+    """
+
+    if not os.getenv("GROQ_API_KEY"):
+        raise AIQuotationUnavailable(
+            "AI matching is not configured. Set GROQ_API_KEY in the backend "
+            "environment to enable it."
+        )
 
     prompt = f"""
 Extract products and quantities.
 
-Return ONLY JSON.
+Return ONLY a JSON array. No markdown, no code fences, no explanation — just the raw JSON array.
 
 Example:
 
@@ -43,6 +65,39 @@ Requirement:
 {requirement}
 """
 
-    response = llm.invoke(prompt)
+    try:
+        response = llm.invoke(prompt)
+    except Exception as e:
+        print(f"[AI quotation error] {e}")
+        raise AIQuotationUnavailable(
+            "AI matching is temporarily unavailable. Please try again in a "
+            "moment, or add items manually below."
+        ) from e
 
-    return json.loads(response.content)
+    content = response.content.strip()
+
+    if content.startswith("```"):
+        content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.MULTILINE).strip()
+
+    try:
+        data = json.loads(content)
+    except json.JSONDecodeError:
+        match = re.search(r"\[.*\]", content, flags=re.DOTALL)
+        if not match:
+            return []
+        try:
+            data = json.loads(match.group(0))
+        except json.JSONDecodeError:
+            return []
+
+    if not isinstance(data, list):
+        return []
+
+    cleaned = []
+    for item in data:
+        if isinstance(item, dict) and "product_name" in item and "quantity" in item:
+            cleaned.append({
+                "product_name": str(item["product_name"]),
+                "quantity": int(item["quantity"]) if str(item["quantity"]).isdigit() else 1,
+            })
+    return cleaned

@@ -3,42 +3,33 @@
 # Handles Quotation CRUD operations.
 # ============================================================
 
-# --- Third-party imports ---
+import os
+import tempfile
+from uuid import uuid4
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
+from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 
-# --- Internal module imports ---
 from app.database.database import get_db
-
 from app.models.quotation import Quotation
 from app.models.quotation_item import QuotationItem
 from app.models.customer import Customer
 from app.models.product import Product
-
-from app.schemas.quotation_schema import (QuotationCreate, QuotationUpdate, QuotationResponse)
-
-from fastapi.responses import FileResponse
-
+from app.schemas.quotation_schema import (
+    QuotationCreate, QuotationUpdate, QuotationResponse)
 from app.services.pdf_service import generate_quotation_pdf
-
 from app.services.auth_service import get_current_user
 from app.models.user import User
-
 from app.services.mail_service import send_quotation_email
 
-# Initialize router
 router = APIRouter(prefix="/quotations", tags=["Quotations"])
 
 
-# ============================================================
-# ROUTE: POST /
-# PURPOSE: Create quotation
-# ============================================================
 @router.post("/", response_model=QuotationResponse)
 def create_quotation(data: QuotationCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-
-    # customer = db.query(Customer).filter(Customer.id == data.customer_id).first()
 
     customer = db.query(Customer).filter(
         Customer.id == data.customer_id,
@@ -46,14 +37,13 @@ def create_quotation(data: QuotationCreate, db: Session = Depends(get_db), curre
     ).first()
 
     if not customer:
-        raise HTTPException(
-            status_code=404,
-            detail="Customer not found"
-        )
+        raise HTTPException(status_code=404, detail="Customer not found")
 
     subtotal = 0
 
-    quotation_count = db.query(Quotation).count()
+    quotation_count = db.query(Quotation).filter(
+        Quotation.created_by == current_user.id
+    ).count()
 
     quotation_number = f"QTN-{quotation_count + 1:05d}"
 
@@ -72,8 +62,6 @@ def create_quotation(data: QuotationCreate, db: Session = Depends(get_db), curre
 
     for item in data.items:
 
-        # product = db.query(Product).filter(Product.id == item.product_id).first()
-
         product = db.query(Product).filter(
             Product.id == item.product_id,
             Product.created_by == current_user.id
@@ -81,12 +69,9 @@ def create_quotation(data: QuotationCreate, db: Session = Depends(get_db), curre
 
         if not product:
             raise HTTPException(
-                status_code=404,
-                detail=f"Product {item.product_id} not found"
-            )
+                status_code=404, detail=f"Product {item.product_id} not found")
 
         line_total = product.unit_price * item.quantity
-
         subtotal += line_total
 
         quotation_item = QuotationItem(
@@ -100,7 +85,6 @@ def create_quotation(data: QuotationCreate, db: Session = Depends(get_db), curre
         db.add(quotation_item)
 
     tax_amount = ((subtotal - data.discount) * data.tax) / 100
-
     grand_total = subtotal - data.discount + tax_amount
 
     quotation.subtotal = subtotal
@@ -112,57 +96,31 @@ def create_quotation(data: QuotationCreate, db: Session = Depends(get_db), curre
     return quotation
 
 
-# ============================================================
-# ROUTE: GET /
-# PURPOSE: Get all quotations
-# ============================================================
 @router.get("/", response_model=list[QuotationResponse])
 def get_quotations(
-
     search: str | None = None,
-
     status: str | None = None,
-
     customer_id: int | None = None,
-
     page: int = 1,
-
     limit: int = 10,
-
     sort_by: str = "id",
-
     sort_order: str = "desc",
-
     db: Session = Depends(get_db),
-
     current_user: User = Depends(get_current_user),
-
 ):
 
-    # query = db.query(Quotation)
-
-    query = db.query(Quotation).filter(
-        Quotation.created_by == current_user.id
-    )
+    query = db.query(Quotation).filter(Quotation.created_by == current_user.id)
 
     if search:
-
         query = query.filter(Quotation.quotation_number.ilike(f"%{search}%"))
 
     if status:
-
         query = query.filter(Quotation.status == status)
 
     if customer_id:
-
         query = query.filter(Quotation.customer_id == customer_id)
 
-    allowed_sort_fields = [
-        "id",
-        "quotation_number",
-        "grand_total",
-        "status"
-    ]
+    allowed_sort_fields = ["id", "quotation_number", "grand_total", "status"]
 
     if sort_by not in allowed_sort_fields:
         sort_by = "id"
@@ -179,14 +137,8 @@ def get_quotations(
     return query.offset(offset).limit(limit).all()
 
 
-# ============================================================
-# ROUTE: GET /{quotation_id}
-# PURPOSE: Get quotation by id
-# ============================================================
 @router.get("/{quotation_id}", response_model=QuotationResponse)
 def get_quotation(quotation_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-
-    # quotation = db.query(Quotation).filter(Quotation.id == quotation_id).first()
 
     quotation = db.query(Quotation).filter(
         Quotation.id == quotation_id,
@@ -194,18 +146,11 @@ def get_quotation(quotation_id: int, db: Session = Depends(get_db), current_user
     ).first()
 
     if not quotation:
-        raise HTTPException(
-            status_code=404,
-            detail="Quotation not found"
-        )
+        raise HTTPException(status_code=404, detail="Quotation not found")
 
     return quotation
 
 
-# ============================================================
-# ROUTE: PUT /{quotation_id}
-# PURPOSE: Update quotation
-# ============================================================
 @router.put("/{quotation_id}", response_model=QuotationResponse)
 def update_quotation(
     quotation_id: int,
@@ -213,23 +158,28 @@ def update_quotation(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    # quotation = db.query(Quotation).filter(Quotation.id == quotation_id).first()
-
     quotation = db.query(Quotation).filter(
         Quotation.id == quotation_id,
         Quotation.created_by == current_user.id
     ).first()
 
     if not quotation:
-        raise HTTPException(
-            status_code=404,
-            detail="Quotation not found"
-        )
+        raise HTTPException(status_code=404, detail="Quotation not found")
 
     update_data = data.model_dump(exclude_unset=True)
 
     for key, value in update_data.items():
         setattr(quotation, key, value)
+
+    # FIX: editing discount/tax via PUT previously left subtotal/grand_total
+    # stale — the UI's Edit panel (discount/tax) would save successfully but
+    # the displayed Grand Total wouldn't reflect the new values until the
+    # quotation was refetched from a route that recalculated it (it never
+    # was). Recompute whenever discount or tax change.
+    if "discount" in update_data or "tax" in update_data:
+        tax_amount = ((quotation.subtotal - quotation.discount)
+                      * quotation.tax) / 100
+        quotation.grand_total = quotation.subtotal - quotation.discount + tax_amount
 
     db.commit()
     db.refresh(quotation)
@@ -237,10 +187,6 @@ def update_quotation(
     return quotation
 
 
-# ============================================================
-# ROUTE: PATCH /{quotation_id}/status
-# PURPOSE: Update quotation status
-# ============================================================
 @router.patch("/{quotation_id}/status")
 def update_status(
     quotation_id: int,
@@ -249,67 +195,44 @@ def update_status(
     current_user: User = Depends(get_current_user)
 ):
 
-    # quotation = db.query(Quotation).filter(Quotation.id == quotation_id).first()
-
     quotation = db.query(Quotation).filter(
         Quotation.id == quotation_id,
         Quotation.created_by == current_user.id
     ).first()
 
     if not quotation:
-        raise HTTPException(
-            status_code=404,
-            detail="Quotation not found"
-        )
+        raise HTTPException(status_code=404, detail="Quotation not found")
 
     quotation.status = status
-
     db.commit()
 
-    return {
-        "message": "Status updated successfully"
-    }
+    return {"message": "Status updated successfully"}
 
 
-# ============================================================
-# ROUTE: GET /{quotation_id}/items
-# PURPOSE: Get quotation items
-# ============================================================
 @router.get("/{quotation_id}/items")
 def get_quotation_items(
     quotation_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    
-    # quotation = db.query(Quotation).filter(Quotation.id == quotation_id).first()
-    
+
     quotation = db.query(Quotation).filter(
         Quotation.id == quotation_id,
         Quotation.created_by == current_user.id
     ).first()
 
     if not quotation:
-        raise HTTPException(
-            status_code=404,
-            detail="Quotation not found"
-        )
+        raise HTTPException(status_code=404, detail="Quotation not found")
 
     return db.query(QuotationItem).filter(QuotationItem.quotation_id == quotation_id).all()
 
 
-# ============================================================
-# ROUTE: DELETE /{quotation_id}
-# PURPOSE: Delete quotation
-# ============================================================
 @router.delete("/{quotation_id}")
 def delete_quotation(
     quotation_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    
-    # quotation = db.query(Quotation).filter(Quotation.id == quotation_id).first()
 
     quotation = db.query(Quotation).filter(
         Quotation.id == quotation_id,
@@ -317,34 +240,22 @@ def delete_quotation(
     ).first()
 
     if not quotation:
-        raise HTTPException(
-            status_code=404,
-            detail="Quotation not found"
-        )
+        raise HTTPException(status_code=404, detail="Quotation not found")
 
-    db.query(QuotationItem).filter(QuotationItem.quotation_id == quotation_id).delete()
-
+    db.query(QuotationItem).filter(
+        QuotationItem.quotation_id == quotation_id).delete()
     db.delete(quotation)
-
     db.commit()
 
-    return {
-        "message": "Quotation deleted successfully"
-    }
+    return {"message": "Quotation deleted successfully"}
 
 
-# ============================================================
-# ROUTE: GET /{quotation_id}/pdf
-# PURPOSE: Download quotation PDF
-# ============================================================
 @router.get("/{quotation_id}/pdf")
 def download_pdf(
     quotation_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    
-    # quotation = db.query(Quotation).filter(Quotation.id == quotation_id).first()
 
     quotation = db.query(Quotation).filter(
         Quotation.id == quotation_id,
@@ -352,26 +263,28 @@ def download_pdf(
     ).first()
 
     if not quotation:
-        raise HTTPException(
-            status_code=404,
-            detail="Quotation not found"
-        )
+        raise HTTPException(status_code=404, detail="Quotation not found")
 
-    customer = db.query(Customer).filter(Customer.id == quotation.customer_id).first()
+    customer = db.query(Customer).filter(
+        Customer.id == quotation.customer_id).first()
+    items = db.query(QuotationItem).filter(
+        QuotationItem.quotation_id == quotation.id).all()
 
-    items = db.query(QuotationItem).filter(QuotationItem.quotation_id == quotation.id).all()
+    # FIX: unique path per request instead of a shared relative filename
+    # that concurrent requests could race on. Cleaned up after the
+    # response is sent via BackgroundTask.
+    file_name = f"quotation_{quotation.id}_{uuid4().hex}.pdf"
+    file_path = os.path.join(tempfile.gettempdir(), file_name)
 
-    file_path = f"quotation_{quotation.id}.pdf"
+    generate_quotation_pdf(file_path=file_path,
+                           quotation=quotation, customer=customer, items=items)
 
-    generate_quotation_pdf(
-        file_path=file_path,
-        quotation=quotation,
-        customer=customer,
-        items=items
+    return FileResponse(
+        path=file_path,
+        filename=f"quotation_{quotation.quotation_number}.pdf",
+        media_type="application/pdf",
+        background=BackgroundTask(os.remove, file_path),
     )
-
-    return FileResponse(path=file_path, filename=file_path, media_type="application/pdf")
-
 
 
 @router.post("/{quotation_id}/send")
@@ -387,10 +300,7 @@ def send_quotation(
     ).first()
 
     if not quotation:
-        raise HTTPException(
-            status_code=404,
-            detail="Quotation not found"
-        )
+        raise HTTPException(status_code=404, detail="Quotation not found")
 
     customer = db.query(Customer).filter(
         Customer.id == quotation.customer_id,
@@ -398,23 +308,26 @@ def send_quotation(
     ).first()
 
     if not customer:
+        raise HTTPException(status_code=404, detail="Customer not found")
+
+    # FIX: previously this fell through to send_quotation_email with
+    # customer.email possibly None, which would fail obscurely inside the
+    # Brevo SDK and surface as a generic "Failed to send email" 500 with no
+    # indication of the real cause. Now it's a clear, actionable 400.
+    if not customer.email:
         raise HTTPException(
-            status_code=404,
-            detail="Customer not found"
+            status_code=400,
+            detail="This customer has no email address on file. Add one before sending."
         )
 
     items = db.query(QuotationItem).filter(
-        QuotationItem.quotation_id == quotation.id
-    ).all()
+        QuotationItem.quotation_id == quotation.id).all()
 
-    file_path = f"quotation_{quotation.id}.pdf"
+    file_name = f"quotation_{quotation.id}_{uuid4().hex}.pdf"
+    file_path = os.path.join(tempfile.gettempdir(), file_name)
 
-    generate_quotation_pdf(
-        file_path=file_path,
-        quotation=quotation,
-        customer=customer,
-        items=items
-    )
+    generate_quotation_pdf(file_path=file_path,
+                           quotation=quotation, customer=customer, items=items)
 
     success = send_quotation_email(
         customer_email=customer.email,
@@ -422,16 +335,12 @@ def send_quotation(
         pdf_path=file_path
     )
 
+    os.remove(file_path)
+
     if not success:
-        raise HTTPException(
-            status_code=500,
-            detail="Failed to send email"
-        )
+        raise HTTPException(status_code=500, detail="Failed to send email")
 
     quotation.status = "sent"
-
     db.commit()
 
-    return {
-        "message": "Quotation emailed successfully"
-    }
+    return {"message": "Quotation emailed successfully"}

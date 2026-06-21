@@ -2,12 +2,22 @@ import { combineReducers } from "redux";
 import storage from "redux-persist/lib/storage";
 
 import loginReducer from "./LoginSlice/LoginSlice";
+import quotationReducer from "./QuotationSlice/QuotationSlice";
+import customerReducer from "./CustomerSlice/CustomerSlice";
+import productReducer from "./ProductSlice/ProductSlice";
+import dashboardReducer from "./DashboardSlice/DashboardSlice";
+import aiChatSlice from "./AiSlice/AiSlice";
 
 import { userLogout } from "./LoginSlice/LoginSlice";
 
 
 const allReducers = combineReducers({
     loginSlice: loginReducer,
+    quotation: quotationReducer,
+    customer: customerReducer,
+    product: productReducer,
+    dashboard: dashboardReducer,
+    aiChat: aiChatSlice,
 });
 
 const rootReducer = (state, action) => {

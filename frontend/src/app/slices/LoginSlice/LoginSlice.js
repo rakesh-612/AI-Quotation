@@ -6,6 +6,7 @@ export const loginSlice = createSlice({
     initialState: {
         ...initialState,
         redirectPath: '',
+        currentUser: null,
     },
     reducers: {
         authenticate: () => { },
@@ -19,6 +20,13 @@ export const loginSlice = createSlice({
         setRedirectPath: (state, action) => {
             state.redirectPath = action.payload;
         },
+
+        // ── NEW: actually use GET /auth/me ───────────────────
+        // Saga-triggered action — body handled in LoginSaga.
+        fetchCurrentUser: () => { },
+        setCurrentUser: (state, action) => {
+            state.currentUser = action.payload;
+        },
     }
 });
 
@@ -30,6 +38,8 @@ export const {
     userLogout,
     logout,
     setRedirectPath,
+    fetchCurrentUser,
+    setCurrentUser,
 } = loginSlice.actions;
 
 export default loginSlice.reducer;

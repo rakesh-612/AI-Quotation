@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { useDispatch } from "react-redux";
 import {
@@ -12,7 +13,7 @@ import {
     Settings,
     LogOut,
 } from "lucide-react";
-import { logout } from "@/app/slices/LoginSlice/LoginSlice";
+import { logout, fetchCurrentUser } from "@/app/slices/LoginSlice/LoginSlice";
 
 // ── Nav items ────────────────────────────────────────────────
 export const NAV_ITEMS = [
@@ -30,16 +31,29 @@ export const Sidebar = () => {
     const pathname = usePathname();
     const dispatch = useDispatch();
 
-    const userEmail =
-        typeof window !== "undefined"
-            ? localStorage.getItem("userEmail") ||
-            localStorage.getItem("userEmail") ||
-            "user@example.com"
-            : "user@example.com";
+    // FIX: previously read directly from localStorage on every render with
+    // no server confirmation — if that single key ever went stale (cleared
+    // manually, multi-tab edge cases, etc.) the sidebar would show wrong
+    // info indefinitely. Now seeds from localStorage immediately (no flash
+    // of "user@example.com"), then confirms/refreshes via GET /auth/me.
+    const [userEmail, setUserEmail] = useState(
+        typeof window !== "undefined" ? localStorage.getItem("userEmail") || "" : ""
+    );
+
+    useEffect(() => {
+        dispatch(
+            fetchCurrentUser({
+                onFetchCurrentUserSuccess: (user) => {
+                    if (user?.email) setUserEmail(user.email);
+                },
+                onFetchCurrentUserFailure: () => { },
+                onFetchCurrentUserError: () => { },
+            })
+        );
+    }, [dispatch]);
 
     const handleLogout = () => {
         localStorage.removeItem("authToken");
-        localStorage.removeItem("userEmail");
         localStorage.removeItem("userEmail");
         dispatch(logout());
         router.push("/");
@@ -94,7 +108,7 @@ export const Sidebar = () => {
                     Settings
                 </button>
 
-                <p className="px-3 text-xs text-slate-400 truncate">{userEmail}</p>
+                <p className="px-3 text-xs text-slate-400 truncate">{userEmail || "—"}</p>
 
                 <button
                     onClick={handleLogout}

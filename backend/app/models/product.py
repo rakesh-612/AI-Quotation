@@ -4,13 +4,9 @@
 # Each row stores a product/service used in quotations.
 # ============================================================
 
-# --- Third-party imports ---
 from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey
-
-# --- Standard library imports ---
 from datetime import datetime, timezone
 
-# --- Internal module imports ---
 from app.database.base import Base
 
 
@@ -25,34 +21,27 @@ class Product(Base):
         category    (str)      — Product category.
         unit        (str)      — Unit of measure.
         unit_price  (float)    — Price per unit.
+        hsn_code    (str)      — HSN/SAC code for GST purposes.
+        gst_rate    (float)    — GST rate percentage (e.g. 18.0).
         created_by  (int)      — User who created the product.
         created_at  (datetime) — Creation timestamp.
     """
 
     __tablename__ = "products"
 
-    # Primary key
     id = Column(Integer, primary_key=True, index=True)
-
-    # Product name
     name = Column(String, nullable=False)
-
-    # Product description
     description = Column(String)
-
-    # Product category
     category = Column(String)
-
-    # Unit of measurement
     unit = Column(String)
-
-    # Price per unit
     unit_price = Column(Float, nullable=False)
 
-    # User who created the product
-    created_by = Column(Integer, ForeignKey("users.id"))
+    # NEW: HSN/SAC code and GST rate — previously collected by the frontend
+    # form but had no backing columns, so they were silently discarded.
+    hsn_code = Column(String)
+    gst_rate = Column(Float, default=18.0)
 
-    # Record creation timestamp
+    created_by = Column(Integer, ForeignKey("users.id"))
     created_at = Column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc)
