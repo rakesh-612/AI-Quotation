@@ -37,6 +37,8 @@ def create_customer(data: CustomerCreate, db: Session = Depends(get_db), current
         contact_person=data.contact_person,
         email=data.email,
         phone=data.phone,
+        gstin=data.gstin,
+        state=data.state,
         address=data.address,
         created_by=current_user.id
     )

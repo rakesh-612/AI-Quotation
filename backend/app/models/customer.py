@@ -28,6 +28,8 @@ class Customer(Base):
         contact_person (str)      — Primary contact person.
         email          (str)      — Customer email address.
         phone          (str)      — Customer phone number.
+        gstin          (str)      — Customer GSTIN (GST registration number).
+        state          (str)      — Customer's state (for GST purposes).
         address        (str)      — Customer address.
         created_by     (int)      — User who created the customer.
         created_at     (datetime) — UTC timestamp of creation.
@@ -50,6 +52,12 @@ class Customer(Base):
 
     # Customer phone number
     phone = Column(String)
+
+    # Customer GSTIN (GST registration number)
+    gstin = Column(String)
+
+    # Customer's state (used alongside GSTIN for GST purposes)
+    state = Column(String)
 
     # Customer address
     address = Column(String)

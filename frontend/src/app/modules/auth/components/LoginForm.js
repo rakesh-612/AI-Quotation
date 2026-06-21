@@ -58,7 +58,10 @@ const LoginForm = () => {
           setLoading(false);
           setStep("otp");
         },
-        onLoginAuthFailure: () => setLoading(false),
+        onLoginAuthFailure: () => {
+          setLoading(false);
+          toast.error("Failed to send OTP. Please try again.");
+        },
         onLoginAuthError: () => setLoading(false),
       })
     );

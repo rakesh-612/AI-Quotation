@@ -35,3 +35,5 @@ class AIQuotationResponse(BaseModel):
     tax: float
 
     grand_total: float
+
+    unmatched_products: list[str] = []   # NEW — was being silently stripped

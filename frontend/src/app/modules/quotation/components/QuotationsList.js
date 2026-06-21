@@ -3,15 +3,22 @@
 import { useState, useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useRouter } from "next/navigation";
-import { Plus, Search } from "lucide-react";
-import { fetchQuotations } from "@/app/slices/DashboardSlice/DashboardSlice";
+import { toast } from "react-hot-toast";
+import { Plus, Search, Eye, Pencil, Trash2, ChevronLeft, ChevronRight } from "lucide-react";
+import { fetchQuotations, deleteQuotation } from "@/app/slices/QuotationSlice/QuotationSlice";
+import { fetchCustomers } from "@/app/slices/CustomerSlice/CustomerSlice";
 import AppShell from "../../sidebar/components/Sidebar";
+
+const PAGE_LIMIT = 10;
+
+const formatINR = (val) =>
+    `₹${Number(val || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // ── Status badge ─────────────────────────────────────────────
 const STATUS_STYLES = {
-    draft:    "bg-slate-100 text-slate-500",
-    sent:     "bg-blue-50  text-blue-600",
-    accepted: "bg-green-50 text-green-600",
+    draft: "bg-slate-100 text-slate-500",
+    sent: "bg-blue-50  text-blue-600",
+    approved: "bg-green-50 text-green-600",
     rejected: "bg-red-50   text-red-500",
 };
 
@@ -22,91 +29,244 @@ const StatusBadge = ({ status }) => (
 );
 
 // ── Filter tabs ──────────────────────────────────────────────
-const TABS = ["All", "Draft", "Sent", "Accepted", "Rejected"];
+// NOTE: backend status values are draft/sent/approved/rejected (see
+// quotation.py / quotation_models.py). "Accepted" here is a display-only
+// label for "approved" — mapped to the real value before it hits the API.
+const TABS = [
+    { label: "All", value: "All" },
+    { label: "Draft", value: "draft" },
+    { label: "Sent", value: "sent" },
+    { label: "Accepted", value: "approved" },
+    { label: "Rejected", value: "rejected" },
+];
 
 const FilterTabs = ({ active, onChange }) => (
     <div className="flex items-center gap-1.5">
         {TABS.map((tab) => (
             <button
-                key={tab}
-                onClick={() => onChange(tab)}
-                className={`text-sm font-medium px-4 py-2 rounded-lg transition-colors ${
-                    active === tab
-                        ? "bg-blue-600 text-white"
-                        : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
-                }`}
+                key={tab.value}
+                onClick={() => onChange(tab.value)}
+                className={`text-sm font-medium px-4 py-2 rounded-lg transition-colors ${active === tab.value
+                    ? "bg-blue-600 text-white"
+                    : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+                    }`}
             >
-                {tab}
+                {tab.label}
             </button>
         ))}
     </div>
 );
 
 // ── Empty state ──────────────────────────────────────────────
-const EmptyState = ({ onNew }) => (
+const EmptyState = ({ onNew, filtered }) => (
     <div className="flex flex-col items-center justify-center py-20 gap-4">
-        <p className="text-sm text-slate-400">No quotations found.</p>
-        <button
-            onClick={onNew}
-            className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-5 py-2.5 rounded-lg transition-colors"
-        >
-            Create your first quotation
-        </button>
+        <p className="text-sm text-slate-400">
+            {filtered ? "No quotations match your search/filter." : "No quotations found."}
+        </p>
+        {!filtered && (
+            <button
+                onClick={onNew}
+                className="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-5 py-2.5 rounded-lg transition-colors"
+            >
+                Create your first quotation
+            </button>
+        )}
+    </div>
+);
+
+// ── Loading skeleton ─────────────────────────────────────────
+const ListSkeleton = () => (
+    <div className="animate-pulse">
+        {[...Array(6)].map((_, i) => (
+            <div key={i} className="flex items-center justify-between px-6 py-4 border-b border-slate-100 last:border-none">
+                <div className="flex items-center gap-4">
+                    <div className="h-4 w-20 bg-slate-100 rounded" />
+                    <div className="h-4 w-32 bg-slate-100 rounded" />
+                </div>
+                <div className="flex items-center gap-6">
+                    <div className="h-4 w-16 bg-slate-100 rounded" />
+                    <div className="h-6 w-16 bg-slate-100 rounded-full" />
+                </div>
+            </div>
+        ))}
+    </div>
+);
+
+// ── Pagination footer ────────────────────────────────────────
+const PaginationBar = ({ page, hasNext, onPrev, onNext, disabled }) => (
+    <div className="flex items-center justify-between px-6 py-3 border-t border-slate-100">
+        <span className="text-xs text-slate-400">Page {page}</span>
+        <div className="flex items-center gap-2">
+            <button
+                onClick={onPrev}
+                disabled={disabled || page <= 1}
+                className="flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+                <ChevronLeft size={13} /> Prev
+            </button>
+            <button
+                onClick={onNext}
+                disabled={disabled || !hasNext}
+                className="flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+                Next <ChevronRight size={13} />
+            </button>
+        </div>
     </div>
 );
 
 // ── Quotation row ────────────────────────────────────────────
-const QuotationRow = ({ quotation, onClick }) => (
-    <div
-        onClick={() => onClick(quotation)}
-        className="flex items-center justify-between px-6 py-4 border-b border-slate-100 last:border-none hover:bg-slate-50 cursor-pointer transition"
-    >
-        <div className="flex items-center gap-4">
-            <span className="text-sm font-semibold text-slate-800">{quotation.quoteNumber}</span>
-            <span className="text-sm text-slate-500">{quotation.customerName}</span>
+const QuotationRow = ({ quotation, customerName, onView, onEdit, onDelete, deleting }) => (
+    <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 last:border-none hover:bg-slate-50 transition group">
+        <div onClick={() => onView(quotation)} className="flex items-center gap-4 flex-1 cursor-pointer">
+            <span className="text-sm font-semibold text-blue-600">{quotation.quoteNumber}</span>
+            <span className="text-sm text-slate-500">{customerName}</span>
         </div>
         <div className="flex items-center gap-6">
-            <span className="text-sm text-slate-400">{quotation.validUntil}</span>
-            <span className="text-sm font-medium text-slate-700">{quotation.grandTotal}</span>
+            {quotation.validUntil && (
+                <span className="text-sm text-slate-400">{quotation.validUntil}</span>
+            )}
+            <span className="text-sm font-medium text-slate-700">{formatINR(quotation.grandTotal)}</span>
             <StatusBadge status={quotation.status} />
+            <div className="flex items-center gap-1">
+                <button
+                    onClick={(e) => { e.stopPropagation(); onView(quotation); }}
+                    title="View quotation"
+                    className="p-2 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                >
+                    <Eye size={14} />
+                </button>
+                <button
+                    onClick={(e) => { e.stopPropagation(); onEdit(quotation); }}
+                    title="Edit quotation"
+                    className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                >
+                    <Pencil size={14} />
+                </button>
+                <button
+                    onClick={(e) => { e.stopPropagation(); onDelete(quotation); }}
+                    title="Delete quotation"
+                    disabled={deleting}
+                    className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-50 transition-colors"
+                >
+                    <Trash2 size={14} />
+                </button>
+            </div>
         </div>
     </div>
 );
 
 // ── Main Component ───────────────────────────────────────────
 const QuotationsList = () => {
-    const dispatch  = useDispatch();
-    const router    = useRouter();
+    const dispatch = useDispatch();
+    const router = useRouter();
+
     const quotations = useSelector((state) => state.quotation?.list ?? []);
+    const customers = useSelector((state) => state.customer?.list ?? []);
 
-    const [searchQuery, setSearchQuery] = useState("");
-    const [activeTab,   setActiveTab]   = useState("All");
-    const [loading,     setLoading]     = useState(false);
+    const [searchInput, setSearchInput] = useState("");
+    const [search, setSearch] = useState("");
+    const [activeTab, setActiveTab] = useState("All");
+    const [page, setPage] = useState(1);
+    const [loading, setLoading] = useState(true);
+    const [deletingId, setDeletingId] = useState(null);
 
+    // Debounce search
     useEffect(() => {
-        setLoading(true);
-        dispatch(fetchQuotations({
-            onFetchQuotationsSuccess: () => setLoading(false),
-            onFetchQuotationsFailure: () => setLoading(false),
-            onFetchQuotationsError:   () => setLoading(false),
+        const handle = setTimeout(() => {
+            setSearch(searchInput.trim());
+            setPage(1);
+        }, 400);
+        return () => clearTimeout(handle);
+    }, [searchInput]);
+
+    // Reset page on filter change
+    useEffect(() => { setPage(1); }, [activeTab]);
+
+    // Fetch customers for name resolution
+    useEffect(() => {
+        dispatch(fetchCustomers({
+            param: { limit: 1000 },
+            onFetchCustomersSuccess: () => { },
+            onFetchCustomersFailure: () => { },
+            onFetchCustomersError: () => { },
         }));
     }, [dispatch]);
 
-    const filtered = quotations.filter((q) => {
-        const matchTab =
-            activeTab === "All" ||
-            q.status?.toLowerCase() === activeTab.toLowerCase();
+    // Fetch quotations (server-side search + status + pagination)
+    // FIX: search now also matches customer name client-side (see
+    // `clientFiltered` below) since the backend /quotations endpoint only
+    // searches quotation_number (see quotation.py get_quotations), but the
+    // placeholder text promises "Search by quote# or customer...".
+    useEffect(() => {
+        setLoading(true);
+        dispatch(fetchQuotations({
+            param: {
+                page,
+                limit: PAGE_LIMIT + 1,
+                search: search || undefined,
+                status: activeTab === "All" ? undefined : activeTab,
+                customerLookup: customers.reduce((acc, c) => {
+                    acc[c._id || c.id] = c.companyName;
+                    return acc;
+                }, {}),
+            },
+            onFetchQuotationsSuccess: () => setLoading(false),
+            onFetchQuotationsFailure: () => setLoading(false),
+            onFetchQuotationsError: () => setLoading(false),
+        }));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [dispatch, page, search, activeTab, customers.length]);
 
-        const term = searchQuery.toLowerCase();
-        const matchSearch =
-            q.quoteNumber?.toLowerCase().includes(term) ||
-            q.customerName?.toLowerCase().includes(term);
+    // customer_id -> company name lookup
+    const customerLookup = customers.reduce((acc, c) => {
+        acc[c._id || c.id] = c.companyName;
+        return acc;
+    }, {});
 
-        return matchTab && matchSearch;
-    });
+    const resolveCustomerName = (q) =>
+        customerLookup[q.customerId] || q.customerName || `Customer #${q.customerId}`;
 
-    const handleNew       = () => router.push("/dashboard/quotations/new");
-    const handleRowClick  = (q)  => router.push(`/dashboard/quotations/${q._id || q.id}`);
+    // Client-side fallback match against customer name, since the backend
+    // only searches the quotation number itself.
+    const clientFiltered = search
+        ? quotations.filter(
+            (q) =>
+                q.quoteNumber?.toLowerCase().includes(search.toLowerCase()) ||
+                resolveCustomerName(q)?.toLowerCase().includes(search.toLowerCase())
+        )
+        : quotations;
+
+    const hasNext = clientFiltered.length > PAGE_LIMIT;
+    const visible = clientFiltered.slice(0, PAGE_LIMIT);
+
+    const handleNew = () => router.push("/new-quotation");
+
+    const handleView = (q) => router.push(`/quotations/${q._id || q.id}`);
+    const handleEdit = (q) => router.push(`/quotations/${q._id || q.id}?edit=1`);
+
+    const handleDelete = (quotation) => {
+        const id = quotation._id || quotation.id;
+        if (!window.confirm(`Delete quotation "${quotation.quoteNumber}"? This cannot be undone.`)) return;
+
+        setDeletingId(id);
+        dispatch(deleteQuotation({
+            param: { quotationId: id },
+            onDeleteQuotationSuccess: () => {
+                setDeletingId(null);
+                toast.success("Quotation deleted successfully.");
+                if (visible.length === 1 && page > 1) setPage((p) => p - 1);
+            },
+            onDeleteQuotationFailure: () => {
+                setDeletingId(null);
+                toast.error("Failed to delete quotation. Please try again.");
+            },
+            onDeleteQuotationError: () => {
+                setDeletingId(null);
+                toast.error("Something went wrong. Please try again.");
+            },
+        }));
+    };
 
     return (
         <AppShell>
@@ -130,8 +290,8 @@ const QuotationsList = () => {
                         <input
                             type="text"
                             placeholder="Search by quote# or customer..."
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
+                            value={searchInput}
+                            onChange={(e) => setSearchInput(e.target.value)}
                             className="w-full pl-9 pr-4 py-2.5 text-sm rounded-lg border border-slate-200 bg-white placeholder:text-slate-300 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 transition"
                         />
                     </div>
@@ -141,19 +301,30 @@ const QuotationsList = () => {
                 {/* Table */}
                 <div className="bg-white rounded-xl border border-slate-100 overflow-hidden">
                     {loading ? (
-                        <div className="flex items-center justify-center py-20 text-sm text-slate-400">
-                            Loading...
-                        </div>
-                    ) : filtered.length === 0 ? (
-                        <EmptyState onNew={handleNew} />
+                        <ListSkeleton />
+                    ) : visible.length === 0 ? (
+                        <EmptyState onNew={handleNew} filtered={Boolean(search) || activeTab !== "All"} />
                     ) : (
-                        filtered.map((q) => (
-                            <QuotationRow
-                                key={q._id || q.id}
-                                quotation={q}
-                                onClick={handleRowClick}
+                        <>
+                            {visible.map((q) => (
+                                <QuotationRow
+                                    key={q._id || q.id}
+                                    quotation={q}
+                                    customerName={resolveCustomerName(q)}
+                                    onView={handleView}
+                                    onEdit={handleEdit}
+                                    onDelete={handleDelete}
+                                    deleting={deletingId === (q._id || q.id)}
+                                />
+                            ))}
+                            <PaginationBar
+                                page={page}
+                                hasNext={hasNext}
+                                onPrev={() => setPage((p) => Math.max(1, p - 1))}
+                                onNext={() => setPage((p) => p + 1)}
+                                disabled={loading}
                             />
-                        ))
+                        </>
                     )}
                 </div>
             </div>

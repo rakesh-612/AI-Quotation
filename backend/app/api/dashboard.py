@@ -42,24 +42,29 @@ def dashboard_summary(db: Session = Depends(get_db), current_user: User = Depend
     # Count total customers
     # total_customers = db.query(Customer).count()
 
-    total_customers = db.query(Customer).filter(Customer.created_by == current_user.id).count()
+    total_customers = db.query(Customer).filter(
+        Customer.created_by == current_user.id).count()
 
     # Count total products
     # total_products = db.query(Product).count()
 
-    total_products = db.query(Product).filter(Product.created_by == current_user.id).count()
+    total_products = db.query(Product).filter(
+        Product.created_by == current_user.id).count()
 
     # Count total quotations
     # total_quotations = db.query(Quotation).count()
 
-    total_quotations = db.query(Quotation).filter(Quotation.created_by == current_user.id).count()
+    total_quotations = db.query(Quotation).filter(
+        Quotation.created_by == current_user.id).count()
 
-    # Calculate total revenue
+    # Calculate total revenue — scoped to current user only
     total_revenue = db.query(
         func.coalesce(
             func.sum(Quotation.grand_total),
             0
         )
+    ).filter(
+        Quotation.created_by == current_user.id
     ).scalar()
 
     return {
@@ -80,7 +85,6 @@ def recent_quotations(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    
     """
     Returns latest quotations.
 
@@ -116,7 +120,7 @@ def status_summary(db: Session = Depends(get_db), current_user: User = Depends(g
     ).count()
 
     approved = db.query(Quotation).filter(
-        Quotation.status == "approved" , Quotation.created_by == current_user.id
+        Quotation.status == "approved", Quotation.created_by == current_user.id
     ).count()
 
     rejected = db.query(Quotation).filter(

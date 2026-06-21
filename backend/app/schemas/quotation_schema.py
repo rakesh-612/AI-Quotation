@@ -3,6 +3,8 @@
 # Pydantic schemas for quotation APIs.
 # ============================================================
 
+from datetime import datetime
+
 from pydantic import BaseModel
 
 
@@ -50,6 +52,11 @@ class QuotationResponse(BaseModel):
     grand_total: float
 
     status: str
+
+    # NEW — was on the Quotation ORM model all along but never exposed via
+    # the API, so the frontend had no way to show a created date without
+    # this. from_attributes picks it up automatically from the ORM object.
+    created_at: datetime | None = None
 
     class Config:
         from_attributes = True
