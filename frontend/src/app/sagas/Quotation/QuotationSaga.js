@@ -9,7 +9,6 @@ import {
     fetchQuotationItems,
     downloadQuotationPdf,
     sendQuotation,
-    duplicateQuotation,
     generateAiQuotation,
     duplicateQuotation,
     setQuotations,
@@ -282,32 +281,6 @@ function* onSendQuotation(action) {
 
 export function* onWatchSendQuotation() {
     yield takeLatest(sendQuotation.type, onSendQuotation);
-}
-
-// ============================================================
-// SAGA: duplicateQuotation
-// NEW (Point 10) — clones a quotation via POST /quotations/{id}/duplicate
-// ============================================================
-function* onDuplicateQuotation(action) {
-    const { param, onDuplicateQuotationSuccess, onDuplicateQuotationFailure, onDuplicateQuotationError } = action.payload || {};
-
-    try {
-        const response = yield call(NetworkManager.duplicateQuotation, param?.quotationId);
-
-        if (response.status === 200 || response.status === 201) {
-            const quotation = toFrontendQuotation(response.data, param?.customerLookup);
-            yield put(addQuotationToList(quotation));
-            if (onDuplicateQuotationSuccess) yield call(onDuplicateQuotationSuccess, quotation);
-        } else {
-            if (onDuplicateQuotationFailure) yield call(onDuplicateQuotationFailure, response.data);
-        }
-    } catch (error) {
-        if (onDuplicateQuotationError) yield call(onDuplicateQuotationError, error);
-    }
-}
-
-export function* onWatchDuplicateQuotation() {
-    yield takeLatest(duplicateQuotation.type, onDuplicateQuotation);
 }
 
 // ============================================================

@@ -2,8 +2,8 @@
 
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
-import AppShell from "../../../../modules/sidebar/components/Sidebar";
-import QuotationDetailView from "../../../../modules/quotation/components/QuotationDetailView";
+import QuotationDetailView from "@/app/modules/quotation/components/QuotationDetailView";
+import AppShell from "@/app/modules/sidebar/components/Sidebar";
 
 // ============================================================
 // app/(protected)/quotations/[id]/page.js
