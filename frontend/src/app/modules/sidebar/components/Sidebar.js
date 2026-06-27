@@ -46,8 +46,8 @@ export const Sidebar = () => {
                 onFetchCurrentUserSuccess: (user) => {
                     if (user?.email) setUserEmail(user.email);
                 },
-                onFetchCurrentUserFailure: () => { },
-                onFetchCurrentUserError: () => { },
+                onFetchCurrentUserFailure: () => {},
+                onFetchCurrentUserError: () => {},
             })
         );
     }, [dispatch]);

@@ -3,15 +3,15 @@ import {
     fetchDashboardSummary,
     fetchRecentQuotations,
     fetchStatusSummary,
+    fetchRevenueTrend,
     setDashboardSummary,
     setRecentQuotations,
     setStatusSummary,
+    setRevenueTrend,
 } from "@/app/slices/DashboardSlice/DashboardSlice";
 import { call, put, takeLatest } from "redux-saga/effects";
 
 // ── Field mapping helpers ────────────────────────────────────
-// Backend /dashboard/summary (dashboard.py) returns snake_case:
-// total_customers, total_products, total_quotations, total_revenue.
 const toFrontendSummary = (s) => ({
     totalCustomers: s.total_customers,
     totalProducts: s.total_products,
@@ -19,11 +19,6 @@ const toFrontendSummary = (s) => ({
     totalRevenue: s.total_revenue,
 });
 
-// Same quotation shape used in QuotationSaga.js, kept in sync here so
-// recent-quotations rows render with the fields QuotationsList.js expects.
-// NOTE: customerName / validUntil have the same backend gaps documented in
-// QuotationSaga.js — no joined customer name or validity-date field exists
-// on the backend today.
 const toFrontendQuotation = (q, customerLookup = {}) => ({
     id: q.id,
     quoteNumber: q.quotation_number,
@@ -36,18 +31,19 @@ const toFrontendQuotation = (q, customerLookup = {}) => ({
     status: q.status,
 });
 
-// Backend /dashboard/status-summary returns: draft, sent, approved, rejected.
-// NOTE: QuotationsList.js filter tabs use "Accepted", not "Approved" — the
-// backend's actual status value is "approved" (see quotation.py status
-// field default + PATCH route). Mapped here as `approved` to match what the
-// backend really returns; if the UI needs "Accepted" wording, that's a
-// frontend label change, not a data mapping issue.
 const toFrontendStatusSummary = (s) => ({
     draft: s.draft,
     sent: s.sent,
     approved: s.approved,
     rejected: s.rejected,
 });
+
+// NEW (Point 10) — backend returns [{month, revenue}]; pass through as-is,
+// it's already shaped for the chart.
+const toFrontendRevenueTrend = (data) => (data || []).map((d) => ({
+    month: d.month,
+    revenue: d.revenue,
+}));
 
 // ============================================================
 // SAGA: fetchDashboardSummary
@@ -76,7 +72,6 @@ export function* onWatchFetchDashboardSummary() {
 
 // ============================================================
 // SAGA: fetchRecentQuotations
-// PURPOSE: param: { limit?: number, customerLookup?: { [id]: companyName } }
 // ============================================================
 function* onFetchRecentQuotations(action) {
     const { param, onFetchRecentQuotationsSuccess, onFetchRecentQuotationsFailure, onFetchRecentQuotationsError } = action.payload || {};
@@ -123,4 +118,31 @@ function* onFetchStatusSummary(action) {
 
 export function* onWatchFetchStatusSummary() {
     yield takeLatest(fetchStatusSummary.type, onFetchStatusSummary);
+}
+
+// ============================================================
+// SAGA: fetchRevenueTrend
+// NEW (Point 10 enhancement) — backs the Dashboard revenue trend chart.
+// PURPOSE: param: { months?: number } (defaults to 6 on the backend)
+// ============================================================
+function* onFetchRevenueTrend(action) {
+    const { param, onFetchRevenueTrendSuccess, onFetchRevenueTrendFailure, onFetchRevenueTrendError } = action.payload || {};
+
+    try {
+        const response = yield call(NetworkManager.getRevenueTrend, param?.months);
+
+        if (response.status === 200) {
+            const trend = toFrontendRevenueTrend(response.data);
+            yield put(setRevenueTrend(trend));
+            if (onFetchRevenueTrendSuccess) yield call(onFetchRevenueTrendSuccess, trend);
+        } else {
+            if (onFetchRevenueTrendFailure) yield call(onFetchRevenueTrendFailure, response.data);
+        }
+    } catch (error) {
+        if (onFetchRevenueTrendError) yield call(onFetchRevenueTrendError, error);
+    }
+}
+
+export function* onWatchFetchRevenueTrend() {
+    yield takeLatest(fetchRevenueTrend.type, onFetchRevenueTrend);
 }

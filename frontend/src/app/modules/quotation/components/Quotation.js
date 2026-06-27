@@ -46,6 +46,14 @@ const NewQuotation = () => {
     const [requirement, setRequirement] = useState("");
     const [discount, setDiscount] = useState(0);
     const [tax, setTax] = useState(18);
+    // NEW (Point 10) — defaults to 15 days out, matching the backend's
+    // own default when this is left unset, so the field shown here is
+    // never misleading about what will actually be saved.
+    const [validUntil, setValidUntil] = useState(() => {
+        const d = new Date();
+        d.setDate(d.getDate() + 15);
+        return d.toISOString().slice(0, 10);
+    });
 
     const [lineItems, setLineItems] = useState([]); // { product_id, productName, quantity, unitPrice, gstRate, fromAi }
     const [manualProductId, setManualProductId] = useState("");
@@ -217,7 +225,13 @@ const NewQuotation = () => {
     const halfTax = taxAmount / 2;
 
     // ── Save ─────────────────────────────────────────────────
-    const canSave = Boolean(customerId) && lineItems.length > 0 && !saving;
+    // FIX: previously this only checked customer+items+saving, so once a
+    // quotation was successfully created and the view popup opened, the
+    // form underneath was still fully interactive — clicking "Save as
+    // Draft" again would create a second, duplicate quotation with the
+    // same items before the user navigated away. Now locked once
+    // createdQuotationId is set.
+    const canSave = Boolean(customerId) && lineItems.length > 0 && !saving && !createdQuotationId;
 
     const handleSave = () => {
         if (!canSave) return;
@@ -229,6 +243,7 @@ const NewQuotation = () => {
                     customer_id: Number(customerId),
                     discount: Number(discount) || 0,
                     tax: Number(tax) || 0,
+                    valid_until: validUntil ? new Date(validUntil).toISOString() : undefined,
                     items: lineItems.map((li) => ({
                         product_id: li.product_id,
                         quantity: li.quantity,
@@ -294,19 +309,21 @@ const NewQuotation = () => {
                         <div className="bg-white rounded-xl border border-slate-100 p-2 flex items-center gap-1.5">
                             <button
                                 onClick={() => setActiveMode("ai")}
-                                className={`flex items-center justify-center gap-1.5 flex-1 text-sm font-medium px-4 py-2.5 rounded-lg transition-colors ${activeMode === "ai"
+                                className={`flex items-center justify-center gap-1.5 flex-1 text-sm font-medium px-4 py-2.5 rounded-lg transition-colors ${
+                                    activeMode === "ai"
                                         ? "bg-blue-600 text-white"
                                         : "text-slate-600 hover:bg-slate-50"
-                                    }`}
+                                }`}
                             >
                                 <Sparkles size={14} /> AI Generate
                             </button>
                             <button
                                 onClick={() => setActiveMode("manual")}
-                                className={`flex items-center justify-center gap-1.5 flex-1 text-sm font-medium px-4 py-2.5 rounded-lg transition-colors ${activeMode === "manual"
+                                className={`flex items-center justify-center gap-1.5 flex-1 text-sm font-medium px-4 py-2.5 rounded-lg transition-colors ${
+                                    activeMode === "manual"
                                         ? "bg-blue-600 text-white"
                                         : "text-slate-600 hover:bg-slate-50"
-                                    }`}
+                                }`}
                             >
                                 <Plus size={14} /> Manual
                             </button>
@@ -314,104 +331,104 @@ const NewQuotation = () => {
 
                         {/* AI Generator */}
                         {activeMode === "ai" && (
-                            <div className="bg-white rounded-xl border border-slate-100 p-6">
-                                <div className="flex items-center gap-2 mb-3">
-                                    <Sparkles size={16} className="text-blue-500" />
-                                    <h2 className="text-sm font-semibold text-slate-800">AI Generator</h2>
-                                </div>
-                                <textarea
-                                    rows={3}
-                                    placeholder="e.g. Need 20 steel racks and 50 storage boxes"
-                                    value={requirement}
-                                    onChange={(e) => setRequirement(e.target.value)}
-                                    className={`${inputCls} resize-none mb-3`}
-                                />
-                                <button
-                                    onClick={handleGenerate}
-                                    disabled={!requirement.trim() || aiLoading}
-                                    className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium px-4 py-2.5 rounded-lg transition-colors"
-                                >
-                                    <Sparkles size={14} />
-                                    {aiLoading ? "Generating..." : "Generate Line Items"}
-                                </button>
-                                <p className="text-xs text-slate-400 text-center mt-2">
-                                    AI matches your product catalog and fills in quantities, prices, and GST automatically.
-                                </p>
-
-                                {aiError && (
-                                    <div className="mt-4 flex items-start gap-2 bg-amber-50 border border-amber-100 rounded-lg px-4 py-3">
-                                        <AlertTriangle size={15} className="text-amber-500 mt-0.5 shrink-0" />
-                                        <p className="text-sm text-amber-700">{aiError}</p>
-                                    </div>
-                                )}
-
-                                {/* Visible even on a stale deploy missing unmatched_products,
-                                since we infer the empty case from items.length === 0. */}
-                                {aiReview && (aiReview.items || []).length === 0 && (
-                                    <div className="mt-4 flex items-start gap-2 bg-amber-50 border border-amber-100 rounded-lg px-4 py-3">
-                                        <AlertTriangle size={15} className="text-amber-500 mt-0.5 shrink-0" />
-                                        <div className="text-sm text-amber-700">
-                                            <p className="font-medium">No matching products found in your catalog.</p>
-                                            {aiReview.unmatched_products?.length > 0 ? (
-                                                <p className="mt-1">
-                                                    Looked for: {aiReview.unmatched_products.join(", ")}. Add these as
-                                                    products first, or switch to the Manual tab.
-                                                </p>
-                                            ) : (
-                                                <p className="mt-1">
-                                                    The AI extracted item names that don&apos;t match anything in your
-                                                    product list yet. Add matching products first, or switch to the
-                                                    Manual tab to add items directly.
-                                                </p>
-                                            )}
-                                        </div>
-                                    </div>
-                                )}
+                        <div className="bg-white rounded-xl border border-slate-100 p-6">
+                            <div className="flex items-center gap-2 mb-3">
+                                <Sparkles size={16} className="text-blue-500" />
+                                <h2 className="text-sm font-semibold text-slate-800">AI Generator</h2>
                             </div>
+                            <textarea
+                                rows={3}
+                                placeholder="e.g. Need 20 steel racks and 50 storage boxes"
+                                value={requirement}
+                                onChange={(e) => setRequirement(e.target.value)}
+                                className={`${inputCls} resize-none mb-3`}
+                            />
+                            <button
+                                onClick={handleGenerate}
+                                disabled={!requirement.trim() || aiLoading}
+                                className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium px-4 py-2.5 rounded-lg transition-colors"
+                            >
+                                <Sparkles size={14} />
+                                {aiLoading ? "Generating..." : "Generate Line Items"}
+                            </button>
+                            <p className="text-xs text-slate-400 text-center mt-2">
+                                AI matches your product catalog and fills in quantities, prices, and GST automatically.
+                            </p>
+
+                            {aiError && (
+                                <div className="mt-4 flex items-start gap-2 bg-amber-50 border border-amber-100 rounded-lg px-4 py-3">
+                                    <AlertTriangle size={15} className="text-amber-500 mt-0.5 shrink-0" />
+                                    <p className="text-sm text-amber-700">{aiError}</p>
+                                </div>
+                            )}
+
+                            {/* Visible even on a stale deploy missing unmatched_products,
+                                since we infer the empty case from items.length === 0. */}
+                            {aiReview && (aiReview.items || []).length === 0 && (
+                                <div className="mt-4 flex items-start gap-2 bg-amber-50 border border-amber-100 rounded-lg px-4 py-3">
+                                    <AlertTriangle size={15} className="text-amber-500 mt-0.5 shrink-0" />
+                                    <div className="text-sm text-amber-700">
+                                        <p className="font-medium">No matching products found in your catalog.</p>
+                                        {aiReview.unmatched_products?.length > 0 ? (
+                                            <p className="mt-1">
+                                                Looked for: {aiReview.unmatched_products.join(", ")}. Add these as
+                                                products first, or switch to the Manual tab.
+                                            </p>
+                                        ) : (
+                                            <p className="mt-1">
+                                                The AI extracted item names that don&apos;t match anything in your
+                                                product list yet. Add matching products first, or switch to the
+                                                Manual tab to add items directly.
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
                         )}
 
                         {/* Manual add */}
                         {activeMode === "manual" && (
-                            <div className="bg-white rounded-xl border border-slate-100 p-6">
-                                <h2 className="text-sm font-semibold text-slate-800 mb-3">Add Product Manually</h2>
-                                <div className="flex items-center gap-3">
-                                    <select
-                                        value={manualProductId}
-                                        onChange={(e) => setManualProductId(e.target.value)}
-                                        disabled={loadingLookups}
-                                        className={`${inputCls} flex-1 disabled:opacity-50`}
-                                    >
-                                        <option value="">
-                                            {loadingLookups ? "Loading products..." : "Select a product..."}
+                        <div className="bg-white rounded-xl border border-slate-100 p-6">
+                            <h2 className="text-sm font-semibold text-slate-800 mb-3">Add Product Manually</h2>
+                            <div className="flex items-center gap-3">
+                                <select
+                                    value={manualProductId}
+                                    onChange={(e) => setManualProductId(e.target.value)}
+                                    disabled={loadingLookups}
+                                    className={`${inputCls} flex-1 disabled:opacity-50`}
+                                >
+                                    <option value="">
+                                        {loadingLookups ? "Loading products..." : "Select a product..."}
+                                    </option>
+                                    {products.map((p) => (
+                                        <option key={p.id} value={p.id}>
+                                            {p.productName} — {formatINR(p.basePrice)}
                                         </option>
-                                        {products.map((p) => (
-                                            <option key={p.id} value={p.id}>
-                                                {p.productName} — {formatINR(p.basePrice)}
-                                            </option>
-                                        ))}
-                                    </select>
-                                    <input
-                                        type="number"
-                                        min={1}
-                                        value={manualQty}
-                                        onChange={(e) => setManualQty(e.target.value)}
-                                        disabled={loadingLookups}
-                                        className={`${inputCls} w-24 disabled:opacity-50`}
-                                    />
-                                    <button
-                                        onClick={handleManualAdd}
-                                        disabled={!manualProductId || loadingLookups}
-                                        className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white text-sm font-medium px-4 py-2.5 rounded-lg transition-colors"
-                                    >
-                                        <Plus size={14} /> Add
-                                    </button>
-                                </div>
-                                {products.length === 0 && (
-                                    <p className="text-xs text-amber-600 mt-3">
-                                        No products in your catalog yet — add one from the Products page first.
-                                    </p>
-                                )}
+                                    ))}
+                                </select>
+                                <input
+                                    type="number"
+                                    min={1}
+                                    value={manualQty}
+                                    onChange={(e) => setManualQty(e.target.value)}
+                                    disabled={loadingLookups}
+                                    className={`${inputCls} w-24 disabled:opacity-50`}
+                                />
+                                <button
+                                    onClick={handleManualAdd}
+                                    disabled={!manualProductId || loadingLookups}
+                                    className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white text-sm font-medium px-4 py-2.5 rounded-lg transition-colors"
+                                >
+                                    <Plus size={14} /> Add
+                                </button>
                             </div>
+                            {products.length === 0 && (
+                                <p className="text-xs text-amber-600 mt-3">
+                                    No products in your catalog yet — add one from the Products page first.
+                                </p>
+                            )}
+                        </div>
                         )}
 
                         {/* AI Review (only relevant while on the AI tab) */}
@@ -532,7 +549,7 @@ const NewQuotation = () => {
                                         type="number"
                                         min={0}
                                         value={discount}
-                                        onChange={(e) => setDiscount(e.target.value)}
+                                        onChange={(e) => setDiscount(Math.max(0, Number(e.target.value) || 0))}
                                         className="w-full text-sm px-3 py-2 rounded-lg border border-slate-200 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
                                     />
                                 </div>
@@ -542,7 +559,16 @@ const NewQuotation = () => {
                                         type="number"
                                         min={0}
                                         value={tax}
-                                        onChange={(e) => setTax(e.target.value)}
+                                        onChange={(e) => setTax(Math.max(0, Number(e.target.value) || 0))}
+                                        className="w-full text-sm px-3 py-2 rounded-lg border border-slate-200 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                                    />
+                                </div>
+                                <div className="col-span-2">
+                                    <label className="block text-xs text-slate-500 mb-1.5">Valid Until</label>
+                                    <input
+                                        type="date"
+                                        value={validUntil}
+                                        onChange={(e) => setValidUntil(e.target.value)}
                                         className="w-full text-sm px-3 py-2 rounded-lg border border-slate-200 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
                                     />
                                 </div>
@@ -582,6 +608,11 @@ const NewQuotation = () => {
                         {customerId && lineItems.length === 0 && (
                             <p className="text-xs text-slate-400 text-center">
                                 Generate items or add at least one product to enable saving.
+                            </p>
+                        )}
+                        {createdQuotationId && (
+                            <p className="text-xs text-slate-400 text-center">
+                                Quotation saved — close the popup to start a new one.
                             </p>
                         )}
                     </div>

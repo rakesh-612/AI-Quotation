@@ -4,8 +4,8 @@ import { useState, useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useRouter } from "next/navigation";
 import { toast } from "react-hot-toast";
-import { Plus, Search, Eye, Pencil, Trash2, ChevronLeft, ChevronRight } from "lucide-react";
-import { fetchQuotations, deleteQuotation } from "@/app/slices/QuotationSlice/QuotationSlice";
+import { Plus, Search, Eye, Pencil, Copy, Trash2, ChevronLeft, ChevronRight } from "lucide-react";
+import { fetchQuotations, duplicateQuotation, deleteQuotation } from "@/app/slices/QuotationSlice/QuotationSlice";
 import { fetchCustomers } from "@/app/slices/CustomerSlice/CustomerSlice";
 import AppShell from "../../sidebar/components/Sidebar";
 
@@ -14,7 +14,6 @@ const PAGE_LIMIT = 10;
 const formatINR = (val) =>
     `₹${Number(val || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-// ── Status badge ─────────────────────────────────────────────
 const STATUS_STYLES = {
     draft: "bg-slate-100 text-slate-500",
     sent: "bg-blue-50  text-blue-600",
@@ -28,10 +27,6 @@ const StatusBadge = ({ status }) => (
     </span>
 );
 
-// ── Filter tabs ──────────────────────────────────────────────
-// NOTE: backend status values are draft/sent/approved/rejected (see
-// quotation.py / quotation_models.py). "Accepted" here is a display-only
-// label for "approved" — mapped to the real value before it hits the API.
 const TABS = [
     { label: "All", value: "All" },
     { label: "Draft", value: "draft" },
@@ -47,8 +42,8 @@ const FilterTabs = ({ active, onChange }) => (
                 key={tab.value}
                 onClick={() => onChange(tab.value)}
                 className={`text-sm font-medium px-4 py-2 rounded-lg transition-colors ${active === tab.value
-                    ? "bg-blue-600 text-white"
-                    : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+                        ? "bg-blue-600 text-white"
+                        : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
                     }`}
             >
                 {tab.label}
@@ -57,7 +52,6 @@ const FilterTabs = ({ active, onChange }) => (
     </div>
 );
 
-// ── Empty state ──────────────────────────────────────────────
 const EmptyState = ({ onNew, filtered }) => (
     <div className="flex flex-col items-center justify-center py-20 gap-4">
         <p className="text-sm text-slate-400">
@@ -74,7 +68,6 @@ const EmptyState = ({ onNew, filtered }) => (
     </div>
 );
 
-// ── Loading skeleton ─────────────────────────────────────────
 const ListSkeleton = () => (
     <div className="animate-pulse">
         {[...Array(6)].map((_, i) => (
@@ -92,7 +85,6 @@ const ListSkeleton = () => (
     </div>
 );
 
-// ── Pagination footer ────────────────────────────────────────
 const PaginationBar = ({ page, hasNext, onPrev, onNext, disabled }) => (
     <div className="flex items-center justify-between px-6 py-3 border-t border-slate-100">
         <span className="text-xs text-slate-400">Page {page}</span>
@@ -115,8 +107,7 @@ const PaginationBar = ({ page, hasNext, onPrev, onNext, disabled }) => (
     </div>
 );
 
-// ── Quotation row ────────────────────────────────────────────
-const QuotationRow = ({ quotation, customerName, onView, onEdit, onDelete, deleting }) => (
+const QuotationRow = ({ quotation, customerName, onView, onEdit, onDuplicate, onDelete, deleting, duplicating }) => (
     <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 last:border-none hover:bg-slate-50 transition group">
         <div onClick={() => onView(quotation)} className="flex items-center gap-4 flex-1 cursor-pointer">
             <span className="text-sm font-semibold text-blue-600">{quotation.quoteNumber}</span>
@@ -144,6 +135,14 @@ const QuotationRow = ({ quotation, customerName, onView, onEdit, onDelete, delet
                     <Pencil size={14} />
                 </button>
                 <button
+                    onClick={(e) => { e.stopPropagation(); onDuplicate(quotation); }}
+                    title="Duplicate quotation"
+                    disabled={duplicating}
+                    className="p-2 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 disabled:opacity-50 transition-colors"
+                >
+                    <Copy size={14} />
+                </button>
+                <button
                     onClick={(e) => { e.stopPropagation(); onDelete(quotation); }}
                     title="Delete quotation"
                     disabled={deleting}
@@ -156,7 +155,6 @@ const QuotationRow = ({ quotation, customerName, onView, onEdit, onDelete, delet
     </div>
 );
 
-// ── Main Component ───────────────────────────────────────────
 const QuotationsList = () => {
     const dispatch = useDispatch();
     const router = useRouter();
@@ -170,8 +168,8 @@ const QuotationsList = () => {
     const [page, setPage] = useState(1);
     const [loading, setLoading] = useState(true);
     const [deletingId, setDeletingId] = useState(null);
+    const [duplicatingId, setDuplicatingId] = useState(null);
 
-    // Debounce search
     useEffect(() => {
         const handle = setTimeout(() => {
             setSearch(searchInput.trim());
@@ -180,10 +178,8 @@ const QuotationsList = () => {
         return () => clearTimeout(handle);
     }, [searchInput]);
 
-    // Reset page on filter change
     useEffect(() => { setPage(1); }, [activeTab]);
 
-    // Fetch customers for name resolution
     useEffect(() => {
         dispatch(fetchCustomers({
             param: { limit: 1000 },
@@ -193,12 +189,12 @@ const QuotationsList = () => {
         }));
     }, [dispatch]);
 
-    // Fetch quotations (server-side search + status + pagination)
-    // FIX: search now also matches customer name client-side (see
-    // `clientFiltered` below) since the backend /quotations endpoint only
-    // searches quotation_number (see quotation.py get_quotations), but the
-    // placeholder text promises "Search by quote# or customer...".
-    useEffect(() => {
+    const customerLookup = customers.reduce((acc, c) => {
+        acc[c._id || c.id] = c.companyName;
+        return acc;
+    }, {});
+
+    const fetchList = () => {
         setLoading(true);
         dispatch(fetchQuotations({
             param: {
@@ -206,44 +202,62 @@ const QuotationsList = () => {
                 limit: PAGE_LIMIT + 1,
                 search: search || undefined,
                 status: activeTab === "All" ? undefined : activeTab,
-                customerLookup: customers.reduce((acc, c) => {
-                    acc[c._id || c.id] = c.companyName;
-                    return acc;
-                }, {}),
+                customerLookup,
             },
             onFetchQuotationsSuccess: () => setLoading(false),
             onFetchQuotationsFailure: () => setLoading(false),
             onFetchQuotationsError: () => setLoading(false),
         }));
+    };
+
+    useEffect(() => {
+        fetchList();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [dispatch, page, search, activeTab, customers.length]);
-
-    // customer_id -> company name lookup
-    const customerLookup = customers.reduce((acc, c) => {
-        acc[c._id || c.id] = c.companyName;
-        return acc;
-    }, {});
 
     const resolveCustomerName = (q) =>
         customerLookup[q.customerId] || q.customerName || `Customer #${q.customerId}`;
 
-    // Client-side fallback match against customer name, since the backend
-    // only searches the quotation number itself.
     const clientFiltered = search
         ? quotations.filter(
-            (q) =>
-                q.quoteNumber?.toLowerCase().includes(search.toLowerCase()) ||
-                resolveCustomerName(q)?.toLowerCase().includes(search.toLowerCase())
-        )
+              (q) =>
+                  q.quoteNumber?.toLowerCase().includes(search.toLowerCase()) ||
+                  resolveCustomerName(q)?.toLowerCase().includes(search.toLowerCase())
+          )
         : quotations;
 
     const hasNext = clientFiltered.length > PAGE_LIMIT;
     const visible = clientFiltered.slice(0, PAGE_LIMIT);
 
     const handleNew = () => router.push("/new-quotation");
-
     const handleView = (q) => router.push(`/quotations/${q._id || q.id}`);
     const handleEdit = (q) => router.push(`/quotations/${q._id || q.id}?edit=1`);
+
+    // NEW (Point 10) — "Duplicate Quotation": delegates to the
+    // duplicateQuotation saga (fetches source quotation + items, creates
+    // a fresh draft from them in one action).
+    const handleDuplicate = (quotation) => {
+        const id = quotation._id || quotation.id;
+        setDuplicatingId(id);
+        dispatch(
+            duplicateQuotation({
+                param: { quotationId: id, customerLookup },
+                onDuplicateQuotationSuccess: (newQuotation) => {
+                    setDuplicatingId(null);
+                    toast.success(`Duplicated as ${newQuotation.quoteNumber}.`);
+                    router.push(`/quotations/${newQuotation.id}`);
+                },
+                onDuplicateQuotationFailure: (data) => {
+                    setDuplicatingId(null);
+                    toast.error(data?.detail || "Failed to duplicate quotation.");
+                },
+                onDuplicateQuotationError: () => {
+                    setDuplicatingId(null);
+                    toast.error("Something went wrong. Please try again.");
+                },
+            })
+        );
+    };
 
     const handleDelete = (quotation) => {
         const id = quotation._id || quotation.id;
@@ -256,6 +270,7 @@ const QuotationsList = () => {
                 setDeletingId(null);
                 toast.success("Quotation deleted successfully.");
                 if (visible.length === 1 && page > 1) setPage((p) => p - 1);
+                else fetchList();
             },
             onDeleteQuotationFailure: () => {
                 setDeletingId(null);
@@ -271,7 +286,6 @@ const QuotationsList = () => {
     return (
         <AppShell>
             <div className="flex-1 p-8 bg-[#F0EFEB] min-h-screen">
-                {/* Header */}
                 <div className="flex items-center justify-between mb-6">
                     <h1 className="text-2xl font-bold text-slate-800">Quotations</h1>
                     <button
@@ -283,7 +297,6 @@ const QuotationsList = () => {
                     </button>
                 </div>
 
-                {/* Search + Filters */}
                 <div className="flex items-center gap-4 mb-5">
                     <div className="relative w-72">
                         <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -298,7 +311,6 @@ const QuotationsList = () => {
                     <FilterTabs active={activeTab} onChange={setActiveTab} />
                 </div>
 
-                {/* Table */}
                 <div className="bg-white rounded-xl border border-slate-100 overflow-hidden">
                     {loading ? (
                         <ListSkeleton />
@@ -313,8 +325,10 @@ const QuotationsList = () => {
                                     customerName={resolveCustomerName(q)}
                                     onView={handleView}
                                     onEdit={handleEdit}
+                                    onDuplicate={handleDuplicate}
                                     onDelete={handleDelete}
                                     deleting={deletingId === (q._id || q.id)}
+                                    duplicating={duplicatingId === (q._id || q.id)}
                                 />
                             ))}
                             <PaginationBar

@@ -7,6 +7,7 @@ import customerReducer from "./CustomerSlice/CustomerSlice";
 import productReducer from "./ProductSlice/ProductSlice";
 import dashboardReducer from "./DashboardSlice/DashboardSlice";
 import aiChatSlice from "./AiSlice/AiSlice";
+import settingsReducer from "./SettingsSlice/SettingsSlice"; // NEW — Point 10
 
 import { userLogout } from "./LoginSlice/LoginSlice";
 
@@ -18,6 +19,7 @@ const allReducers = combineReducers({
     product: productReducer,
     dashboard: dashboardReducer,
     aiChat: aiChatSlice,
+    settings: settingsReducer, // NEW — Point 10
 });
 
 const rootReducer = (state, action) => {

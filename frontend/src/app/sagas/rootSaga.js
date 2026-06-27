@@ -11,6 +11,7 @@ import {
     onWatchFetchQuotationItems,
     onWatchDownloadQuotationPdf,
     onWatchSendQuotation,
+    onWatchDuplicateQuotation,
     onWatchGenerateAiQuotation,
 } from './Quotation/QuotationSaga';
 import {
@@ -31,15 +32,17 @@ import {
     onWatchFetchDashboardSummary,
     onWatchFetchRecentQuotations,
     onWatchFetchStatusSummary,
+    onWatchFetchRevenueTrend,
 } from './Dashboard/DashboardSaga';
 import { onWatchSendAiChatMessage } from './Ai/AiSaga';
+import { onWatchFetchSettings, onWatchUpdateSettings } from './Settings/Settingssaga';
 
 function* rootSaga() {
     yield take(REHYDRATE)
     yield all([
         onWatchLogin(),
         onWatchVerifyOTP(),
-        onWatchFetchCurrentUser(), // NEW — wires up GET /auth/me
+        onWatchFetchCurrentUser(),
 
         onWatchCreateQuotation(),
         onWatchFetchQuotations(),
@@ -50,6 +53,7 @@ function* rootSaga() {
         onWatchFetchQuotationItems(),
         onWatchDownloadQuotationPdf(),
         onWatchSendQuotation(),
+        onWatchDuplicateQuotation(),
         onWatchGenerateAiQuotation(),
 
         onWatchFetchCustomers(),
@@ -67,8 +71,12 @@ function* rootSaga() {
         onWatchFetchDashboardSummary(),
         onWatchFetchRecentQuotations(),
         onWatchFetchStatusSummary(),
+        onWatchFetchRevenueTrend(),
 
         onWatchSendAiChatMessage(),
+
+        onWatchFetchSettings(), // NEW — Point 10
+        onWatchUpdateSettings(), // NEW — Point 10
     ]);
 }
 

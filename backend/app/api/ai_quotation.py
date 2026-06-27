@@ -40,8 +40,7 @@ def generate_ai_quotation(
     subtotal = 0
 
     # Load once — used for the reverse-match fallback below.
-    user_products = db.query(Product).filter(
-        Product.created_by == current_user.id).all()
+    user_products = db.query(Product).filter(Product.created_by == current_user.id).all()
 
     for item in extracted_products:
 

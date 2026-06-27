@@ -10,10 +10,8 @@ import os  # Used to read the Brevo API key from environment variables
 import base64
 
 # --- Third-party imports ---
-# Official Brevo (Sendinblue) Python SDK for email APIs
-import sib_api_v3_sdk
-# Brevo-specific exception for API-level errors (e.g., invalid key, quota exceeded)
-from sib_api_v3_sdk.rest import ApiException
+import sib_api_v3_sdk                        # Official Brevo (Sendinblue) Python SDK for email APIs
+from sib_api_v3_sdk.rest import ApiException # Brevo-specific exception for API-level errors (e.g., invalid key, quota exceeded)
 
 # Retrieve the Brevo API key from environment variables.
 # Must be set in .env as BREVO_API_KEY — never hardcode API keys in source code.
@@ -30,6 +28,7 @@ BREVO_API_KEY = os.getenv("BREVO_API_KEY")
 # documented fallback default for local/dev use.
 # SENDER_NAME = os.getenv("MAIL_SENDER_NAME", "AI Quotation")
 # SENDER_EMAIL = os.getenv("MAIL_SENDER_EMAIL")
+
 SENDER_NAME = "AI Quotation"
 SENDER_EMAIL = "raguisdon6121995@gmail.com"
 
@@ -63,23 +62,20 @@ def send_otp_email(email: str, otp: str) -> bool:
     """
 
     if not SENDER_EMAIL:
-        print(
-            "[Brevo error] Cannot send OTP email — MAIL_SENDER_EMAIL is not configured.")
+        print("[Brevo error] Cannot send OTP email — MAIL_SENDER_EMAIL is not configured.")
         return False
 
     try:
         # Step 1: Initialize the Brevo SDK configuration with the API key.
         # Configuration holds authentication credentials for all API calls.
         configuration = sib_api_v3_sdk.Configuration()
-        # Inject API key into the SDK config
-        configuration.api_key["api-key"] = BREVO_API_KEY
+        configuration.api_key["api-key"] = BREVO_API_KEY  # Inject API key into the SDK config
 
         # Step 2: Instantiate the Transactional Emails API client.
         # ApiClient wraps the configuration and handles HTTP communication.
         # TransactionalEmailsApi exposes methods for sending one-off emails (not campaigns).
         api = sib_api_v3_sdk.TransactionalEmailsApi(
-            # Pass configured HTTP client to the API wrapper
-            sib_api_v3_sdk.ApiClient(configuration)
+            sib_api_v3_sdk.ApiClient(configuration)  # Pass configured HTTP client to the API wrapper
         )
 
         # Step 3: Build the email payload using Brevo's SendSmtpEmail model.
@@ -88,8 +84,7 @@ def send_otp_email(email: str, otp: str) -> bool:
         # subject   — email subject line shown in the recipient's inbox.
         # html_content — styled HTML body embedding the OTP code dynamically.
         mail = sib_api_v3_sdk.SendSmtpEmail(
-            # Recipient list (single recipient for OTP use case)
-            to=[{"email": email}],
+            to=[{"email": email}],  # Recipient list (single recipient for OTP use case)
 
             # Sender identity — the 'email' field must be a verified sender in the Brevo dashboard.
             sender={"name": SENDER_NAME, "email": SENDER_EMAIL},
@@ -120,15 +115,13 @@ def send_otp_email(email: str, otp: str) -> bool:
         # Brevo API-level error (e.g., invalid API key, rate limit exceeded, unverified sender).
         # Log the HTTP status code and reason for debugging without exposing to the client.
         print(f"[Brevo error] status={e.status} reason={e.reason}")
-        # Signal failure — caller should handle this (e.g., raise HTTP 503)
-        return False
+        return False  # Signal failure — caller should handle this (e.g., raise HTTP 503)
 
     except Exception as e:
         # Catch-all for unexpected errors (e.g., network timeout, SDK misconfiguration).
         # Prevents unhandled exceptions from crashing the application.
         print(f"[Mail error] {e}")
-        # Signal failure — caller should handle this (e.g., raise HTTP 503)
-        return False
+        return False  # Signal failure — caller should handle this (e.g., raise HTTP 503)
 
 
 def send_quotation_email(
@@ -138,8 +131,7 @@ def send_quotation_email(
 ) -> bool:
 
     if not SENDER_EMAIL:
-        print(
-            "[Brevo error] Cannot send quotation email — MAIL_SENDER_EMAIL is not configured.")
+        print("[Brevo error] Cannot send quotation email — MAIL_SENDER_EMAIL is not configured.")
         return False
 
     try:

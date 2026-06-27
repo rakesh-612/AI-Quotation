@@ -11,11 +11,6 @@ const axiosAIQutInstance = axios.create({
     baseURL: APIURL,
 });
 
-// ============================================================
-// FIX: Global 401 handling. Any expired/invalid JWT now clears stale
-// auth state and redirects to "/" instead of every screen independently
-// failing with scattered "failed to load" toasts.
-// ============================================================
 const handleAuthError = (error) => {
     if (error?.response?.status === 401 && typeof window !== "undefined") {
         localStorage.removeItem("authToken");
@@ -35,12 +30,6 @@ const axiosHeaders = (isFormData, isFile) => {
             : isFormData
                 ? "multipart/form-data"
                 : "application/json",
-        // FIX: "Access-Control-Allow-Origin" was being sent as a *request*
-        // header from the browser. That header only has meaning on a
-        // *response* from the server — sending it from the client does
-        // nothing (browsers ignore request-side CORS headers entirely)
-        // and was just confusing leftover code. CORS is configured
-        // server-side (FastAPI CORSMiddleware), not here. Removed.
     };
 
     if (typeof window !== 'undefined' && !isEmpty(localStorage.getItem("authToken"))) {
@@ -94,12 +83,6 @@ const aiQutRequests = {
     },
 };
 
-// NOTE: a third axios instance + request group for direct file-upload
-// endpoints used to exist here, pointed at NEXT_PUBLIC_FILEUPLOAD_BASE_API_URL.
-// Removed — nothing in the app calls it (Settings' "Logo URL" field is a
-// plain text input, not an upload), and the env var isn't set anywhere.
-// Re-add it if/when an actual file upload feature is built.
-
 const path = {
     login: "/auth/login",
     verifyOTP: "/auth/verify-otp",
@@ -111,6 +94,7 @@ const path = {
     quotationItems: "/quotations/",
     quotationPdf: "/quotations/",
     quotationSend: "/quotations/",
+    quotationDuplicate: "/quotations/",
 
     customers: "/customers/",
     customerById: "/customers/",
@@ -121,13 +105,12 @@ const path = {
     dashboardSummary: "/dashboard/summary",
     dashboardRecentQuotations: "/dashboard/recent-quotations",
     dashboardStatusSummary: "/dashboard/status-summary",
-    // NOTE: /dashboard/revenue removed from here — total_revenue is already
-    // included in /dashboard/summary's response (see dashboard.py), so this
-    // was a redundant, never-called endpoint wrapper. The backend route
-    // itself is untouched in case something else relies on it directly.
+    dashboardRevenueTrend: "/dashboard/revenue-trend", // NEW — Point 10
 
     aiGenerate: "/ai/generate",
     aiGenerateQuotation: "/ai-quotation/generate",
+
+    settings: "/settings/", // NEW — Point 10
 };
 
 const NetworkManager = {
@@ -140,11 +123,6 @@ const NetworkManager = {
         return await authRequests.post(path.verifyOTP, params, false);
     },
 
-    // NEW — was defined on the backend (auth.py GET /auth/me) but never
-    // called from anywhere in the frontend. Used by LoginSaga's
-    // fetchCurrentUser to keep the sidebar's displayed email in sync with
-    // the server rather than relying solely on a localStorage value set
-    // once at login time.
     getCurrentUser: async () => {
         return await authRequests.get(path.me, false);
     },
@@ -193,6 +171,11 @@ const NetworkManager = {
 
     sendQuotation: async (quotationId) => {
         return await aiQutRequests.post(`${path.quotationSend}${quotationId}/send`, {}, false);
+    },
+
+    // NEW (Point 10) — clones a quotation via POST /quotations/{id}/duplicate
+    duplicateQuotation: async (quotationId) => {
+        return await aiQutRequests.post(`${path.quotationDuplicate}${quotationId}/duplicate`, {}, false);
     },
 
     generateAiQuotation: async (params) => {
@@ -274,6 +257,21 @@ const NetworkManager = {
 
     getStatusSummary: async () => {
         return await aiQutRequests.get(path.dashboardStatusSummary, false);
+    },
+
+    // NEW — Point 10: revenue trend chart data
+    getRevenueTrend: async (months) => {
+        const url = months ? `${path.dashboardRevenueTrend}?months=${encodeURIComponent(months)}` : path.dashboardRevenueTrend;
+        return await aiQutRequests.get(url, false);
+    },
+
+    // NEW — Point 10: real backend-persisted settings
+    getSettings: async () => {
+        return await aiQutRequests.get(path.settings, false);
+    },
+
+    updateSettings: async (params) => {
+        return await aiQutRequests.put(path.settings, params, false);
     },
 
 };
