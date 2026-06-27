@@ -2,24 +2,15 @@
 
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
-import AppShell from "@/app/modules/sidebar/components/Sidebar";
-import QuotationDetailView from "@/app/modules/quotation/components/QuotationDetailView";
+import AppShell from "../../../../modules/sidebar/components/Sidebar";
+import QuotationDetailView from "../../../../modules/quotation/components/QuotationDetailView";
 
 // ============================================================
 // app/(protected)/quotations/[id]/page.js
-// Route: /quotations/[id] — unchanged, per file-skeleton requirement.
 //
 // This is the single shared "read" page for a quotation. It is reached:
-//   1. From QuotationsList.js — clicking a row, the "eye" icon, or the
-//      "pencil" icon (which appends ?edit=1 to open straight into edit mode)
+//   1. From QuotationsList.js — clicking a row, or the "eye" icon
 //   2. From Dashboard.js — clicking a row under "Recent Quotations"
-//
-// FIX: previously imported AppShell/QuotationDetailView via relative paths
-// (e.g. "../../../../modules/..."), which were miscounted by one level and
-// would have resolved outside of src/app entirely, breaking this route at
-// runtime. Switched to the "@/app/..." alias used consistently everywhere
-// else in this codebase (NetworkManager, all sagas, all other page
-// components) so there's no path-depth counting to get wrong.
 //
 // All the actual rendering/logic lives in QuotationDetailView so that the
 // post-create popup (QuotationViewModal.js) can reuse the exact same UI

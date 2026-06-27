@@ -24,6 +24,7 @@ export const quotationSlice = createSlice({
         fetchQuotationItems: () => { },
         downloadQuotationPdf: () => { },
         sendQuotation: () => { },
+        duplicateQuotation: () => { }, // NEW — Point 10 enhancement
         generateAiQuotation: () => { },
 
         // ── Reducers that mutate state directly ─────────────────
@@ -76,6 +77,7 @@ export const {
     downloadQuotationPdf,
     sendQuotation,
     generateAiQuotation,
+    duplicateQuotation,
     setQuotations,
     setSelectedQuotation,
     addQuotationToList,

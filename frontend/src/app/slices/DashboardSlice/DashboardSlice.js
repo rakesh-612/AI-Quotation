@@ -14,6 +14,8 @@ const dashboardInitialState = {
         approved: 0,
         rejected: 0,
     },
+    // NEW (Point 10) — monthly revenue series for the Dashboard trend chart.
+    revenueTrend: [],
 };
 
 export const dashboardSlice = createSlice({
@@ -24,6 +26,7 @@ export const dashboardSlice = createSlice({
         fetchDashboardSummary: () => { },
         fetchRecentQuotations: () => { },
         fetchStatusSummary: () => { },
+        fetchRevenueTrend: () => { },
 
         // ── Reducers that mutate state directly ─────────────────
         setDashboardSummary: (state, action) => {
@@ -35,6 +38,9 @@ export const dashboardSlice = createSlice({
         setStatusSummary: (state, action) => {
             state.statusSummary = action.payload;
         },
+        setRevenueTrend: (state, action) => {
+            state.revenueTrend = action.payload;
+        },
         clearDashboardState: () => dashboardInitialState,
     },
 });
@@ -43,9 +49,11 @@ export const {
     fetchDashboardSummary,
     fetchRecentQuotations,
     fetchStatusSummary,
+    fetchRevenueTrend,
     setDashboardSummary,
     setRecentQuotations,
     setStatusSummary,
+    setRevenueTrend,
     clearDashboardState,
 } = dashboardSlice.actions;
 

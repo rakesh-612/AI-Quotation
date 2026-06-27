@@ -83,8 +83,7 @@ def generate_quotation_pdf(file_path: str, quotation, customer, items):
     elements.append(Spacer(1, 20))
 
     # Quotation Number
-    elements.append(
-        Paragraph(f"Quotation Number: {quotation.quotation_number}", styles["Normal"]))
+    elements.append(Paragraph(f"Quotation Number: {quotation.quotation_number}", styles["Normal"]))
 
     # Customer
     elements.append(

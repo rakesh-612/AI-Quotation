@@ -30,6 +30,7 @@ import { toast } from "react-hot-toast";
 import {
     Download,
     Send,
+    Copy,
     Pencil,
     Trash2,
     CheckCircle2,
@@ -48,6 +49,7 @@ import {
     updateQuotationStatus,
     updateQuotation,
     deleteQuotation,
+    duplicateQuotation,
 } from "@/app/slices/QuotationSlice/QuotationSlice";
 import { fetchCustomerById } from "@/app/slices/CustomerSlice/CustomerSlice";
 import { fetchProducts } from "@/app/slices/ProductSlice/ProductSlice";
@@ -80,8 +82,9 @@ const STATUS_STYLES = {
 
 const StatusBadge = ({ status }) => (
     <span
-        className={`text-xs font-medium px-2.5 py-1 rounded-full capitalize ${STATUS_STYLES[status] ?? STATUS_STYLES.draft
-            }`}
+        className={`text-xs font-medium px-2.5 py-1 rounded-full capitalize ${
+            STATUS_STYLES[status] ?? STATUS_STYLES.draft
+        }`}
     >
         {status}
     </span>
@@ -107,7 +110,16 @@ const EditPanel = ({ quotation, onCancel, onSaved }) => {
     const dispatch = useDispatch();
     const [discount, setDiscount] = useState(quotation.discount ?? 0);
     const [tax, setTax] = useState(quotation.tax ?? 18);
+    const [validUntil, setValidUntil] = useState(
+        quotation.validUntilRaw ? new Date(quotation.validUntilRaw).toISOString().slice(0, 10) : ""
+    );
     const [saving, setSaving] = useState(false);
+
+    // FIX: the `min="0"` HTML attribute only blocks the spinner arrows from
+    // going negative — typing "-50" directly bypasses it entirely. Clamp
+    // on every change instead of relying on the attribute alone.
+    const handleDiscountChange = (e) => setDiscount(Math.max(0, Number(e.target.value) || 0));
+    const handleTaxChange = (e) => setTax(Math.max(0, Number(e.target.value) || 0));
 
     const handleSave = () => {
         setSaving(true);
@@ -115,8 +127,9 @@ const EditPanel = ({ quotation, onCancel, onSaved }) => {
             updateQuotation({
                 param: {
                     quotationId: quotation.id,
-                    discount: Number(discount) || 0,
-                    tax: Number(tax) || 0,
+                    discount: Math.max(0, Number(discount) || 0),
+                    tax: Math.max(0, Number(tax) || 0),
+                    valid_until: validUntil ? new Date(validUntil).toISOString() : undefined,
                 },
                 onUpdateQuotationSuccess: () => {
                     setSaving(false);
@@ -145,7 +158,7 @@ const EditPanel = ({ quotation, onCancel, onSaved }) => {
                         type="number"
                         min="0"
                         value={discount}
-                        onChange={(e) => setDiscount(e.target.value)}
+                        onChange={handleDiscountChange}
                         className="w-full text-sm px-3 py-2.5 rounded-lg border border-slate-200 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
                     />
                 </div>
@@ -155,10 +168,19 @@ const EditPanel = ({ quotation, onCancel, onSaved }) => {
                         type="number"
                         min="0"
                         value={tax}
-                        onChange={(e) => setTax(e.target.value)}
+                        onChange={handleTaxChange}
                         className="w-full text-sm px-3 py-2.5 rounded-lg border border-slate-200 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
                     />
                 </div>
+            </div>
+            <div>
+                <label className="block text-xs text-slate-500 mb-1.5">Valid Until</label>
+                <input
+                    type="date"
+                    value={validUntil}
+                    onChange={(e) => setValidUntil(e.target.value)}
+                    className="w-full text-sm px-3 py-2.5 rounded-lg border border-slate-200 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                />
             </div>
             <p className="text-xs text-slate-400">
                 Note: line items cannot be edited once a quotation is created. To change
@@ -201,6 +223,7 @@ const QuotationDetailView = ({ quotationId, variant = "page", onClose, initialEd
     const [downloading, setDownloading] = useState(false);
     const [sending, setSending] = useState(false);
     const [deleting, setDeleting] = useState(false);
+    const [duplicating, setDuplicating] = useState(false);
     const [updatingStatus, setUpdatingStatus] = useState(false);
 
     // ── Load everything the detail view needs ────────────────
@@ -244,9 +267,9 @@ const QuotationDetailView = ({ quotationId, variant = "page", onClose, initialEd
         dispatch(
             fetchProducts({
                 param: { limit: 1000 },
-                onFetchProductsSuccess: () => { },
-                onFetchProductsFailure: () => { },
-                onFetchProductsError: () => { },
+                onFetchProductsSuccess: () => {},
+                onFetchProductsFailure: () => {},
+                onFetchProductsError: () => {},
             })
         );
     }, [dispatch, quotationId]);
@@ -257,9 +280,9 @@ const QuotationDetailView = ({ quotationId, variant = "page", onClose, initialEd
             dispatch(
                 fetchCustomerById({
                     param: { customerId: quotation.customerId },
-                    onFetchCustomerByIdSuccess: () => { },
-                    onFetchCustomerByIdFailure: () => { },
-                    onFetchCustomerByIdError: () => { },
+                    onFetchCustomerByIdSuccess: () => {},
+                    onFetchCustomerByIdFailure: () => {},
+                    onFetchCustomerByIdError: () => {},
                 })
             );
         }
@@ -346,6 +369,33 @@ const QuotationDetailView = ({ quotationId, variant = "page", onClose, initialEd
                 },
                 onUpdateQuotationStatusError: () => {
                     setUpdatingStatus(false);
+                    toast.error("Something went wrong. Please try again.");
+                },
+            })
+        );
+    };
+
+    // NEW (Point 10) — "Duplicate Quotation": delegates to the
+    // duplicateQuotation saga, which fetches the source quotation + items
+    // and creates a fresh draft from them in one action (new quotation
+    // number, status reset to draft, fresh 15-day validity window via the
+    // backend's own default).
+    const handleDuplicate = () => {
+        setDuplicating(true);
+        dispatch(
+            duplicateQuotation({
+                param: { quotationId },
+                onDuplicateQuotationSuccess: (newQuotation) => {
+                    setDuplicating(false);
+                    toast.success(`Duplicated as ${newQuotation.quoteNumber}.`);
+                    router.push(`/quotations/${newQuotation.id}`);
+                },
+                onDuplicateQuotationFailure: (data) => {
+                    setDuplicating(false);
+                    toast.error(data?.detail || "Failed to duplicate quotation.");
+                },
+                onDuplicateQuotationError: () => {
+                    setDuplicating(false);
                     toast.error("Something went wrong. Please try again.");
                 },
             })
@@ -448,6 +498,14 @@ const QuotationDetailView = ({ quotationId, variant = "page", onClose, initialEd
                         className="p-2.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors"
                     >
                         <Pencil size={15} />
+                    </button>
+                    <button
+                        onClick={handleDuplicate}
+                        disabled={duplicating}
+                        title="Duplicate quotation"
+                        className="p-2.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-50 transition-colors"
+                    >
+                        <Copy size={15} />
                     </button>
                     <button
                         onClick={handleDelete}
@@ -605,13 +663,24 @@ const QuotationDetailView = ({ quotationId, variant = "page", onClose, initialEd
 
                     <div className="bg-white rounded-xl border border-slate-100 p-6">
                         <h2 className="text-base font-semibold text-slate-800 mb-4">Details</h2>
-                        <div className="flex items-start gap-2">
-                            <Calendar size={15} className="text-slate-400 mt-0.5" />
-                            <div>
-                                <p className="text-xs text-slate-400">Created</p>
-                                <p className="text-sm font-medium text-slate-800">
-                                    {formatDate(quotation.createdAt)}
-                                </p>
+                        <div className="space-y-3">
+                            <div className="flex items-start gap-2">
+                                <Calendar size={15} className="text-slate-400 mt-0.5" />
+                                <div>
+                                    <p className="text-xs text-slate-400">Created</p>
+                                    <p className="text-sm font-medium text-slate-800">
+                                        {formatDate(quotation.createdAt)}
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="flex items-start gap-2">
+                                <Calendar size={15} className="text-slate-400 mt-0.5" />
+                                <div>
+                                    <p className="text-xs text-slate-400">Valid Until</p>
+                                    <p className="text-sm font-medium text-slate-800">
+                                        {formatDate(quotation.validUntilRaw) || "—"}
+                                    </p>
+                                </div>
                             </div>
                         </div>
                     </div>

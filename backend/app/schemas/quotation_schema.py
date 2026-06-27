@@ -25,6 +25,10 @@ class QuotationCreate(BaseModel):
 
     items: list[QuotationItemCreate]
 
+    # NEW — optional; if omitted, the create route defaults this to 15
+    # days from creation (see quotation.py).
+    valid_until: datetime | None = None
+
 
 class QuotationUpdate(BaseModel):
 
@@ -33,6 +37,8 @@ class QuotationUpdate(BaseModel):
     discount: float | None = None
 
     tax: float | None = None
+
+    valid_until: datetime | None = None
 
 
 class QuotationResponse(BaseModel):
@@ -53,9 +59,8 @@ class QuotationResponse(BaseModel):
 
     status: str
 
-    # NEW — was on the Quotation ORM model all along but never exposed via
-    # the API, so the frontend had no way to show a created date without
-    # this. from_attributes picks it up automatically from the ORM object.
+    valid_until: datetime | None = None
+
     created_at: datetime | None = None
 
     class Config:

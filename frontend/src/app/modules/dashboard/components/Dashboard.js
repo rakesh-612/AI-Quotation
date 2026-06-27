@@ -12,7 +12,16 @@ import {
     Plus,
     ArrowUpRight,
 } from "lucide-react";
-import { fetchDashboardSummary, fetchStatusSummary, fetchRecentQuotations } from "@/app/slices/DashboardSlice/DashboardSlice";
+import {
+    LineChart,
+    Line,
+    XAxis,
+    YAxis,
+    CartesianGrid,
+    Tooltip,
+    ResponsiveContainer,
+} from "recharts";
+import { fetchDashboardSummary, fetchStatusSummary, fetchRecentQuotations, fetchRevenueTrend } from "@/app/slices/DashboardSlice/DashboardSlice";
 import { fetchCustomers } from "@/app/slices/CustomerSlice/CustomerSlice";
 import AppShell from "../../sidebar/components/Sidebar";
 
@@ -81,6 +90,54 @@ const RecentQuotationRow = ({ quotation, customerName, onClick }) => (
     </div>
 );
 
+// ── Revenue trend chart ───────────────────────────────────────
+// NEW (Point 10 enhancement). Requires the `recharts` package — install
+// with `npm install recharts` if it isn't already a dependency.
+const RevenueTrendChart = ({ data, loading }) => {
+    if (loading) {
+        return <div className="h-64 bg-slate-50 rounded-lg animate-pulse" />;
+    }
+
+    const hasData = data.some((d) => d.revenue > 0);
+
+    if (!hasData) {
+        return (
+            <div className="h-64 flex items-center justify-center text-sm text-slate-400">
+                No revenue yet — once you have quotations, this chart fills in automatically.
+            </div>
+        );
+    }
+
+    return (
+        <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                    <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
+                    <YAxis
+                        tick={{ fontSize: 11, fill: "#94a3b8" }}
+                        axisLine={false}
+                        tickLine={false}
+                        tickFormatter={(v) => `₹${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`}
+                    />
+                    <Tooltip
+                        formatter={(value) => formatINR(value)}
+                        contentStyle={{ borderRadius: 8, border: "1px solid #f1f5f9", fontSize: 12 }}
+                    />
+                    <Line
+                        type="monotone"
+                        dataKey="revenue"
+                        stroke="#2563eb"
+                        strokeWidth={2.5}
+                        dot={{ r: 3, fill: "#2563eb" }}
+                        activeDot={{ r: 5 }}
+                    />
+                </LineChart>
+            </ResponsiveContainer>
+        </div>
+    );
+};
+
 // ── Main Dashboard ───────────────────────────────────────────
 const Dashboard = () => {
 
@@ -90,11 +147,13 @@ const Dashboard = () => {
     const summary = useSelector((state) => state.dashboard?.summary);
     const statusSummary = useSelector((state) => state.dashboard?.statusSummary);
     const recentQuotations = useSelector((state) => state.dashboard?.recentQuotations ?? []);
+    const revenueTrend = useSelector((state) => state.dashboard?.revenueTrend ?? []);
     const customers = useSelector((state) => state.customer?.list ?? []);
 
     const [loadingRecent, setLoadingRecent] = useState(true);
     const [loadingStatus, setLoadingStatus] = useState(true);
     const [loadingSummary, setLoadingSummary] = useState(true);
+    const [loadingTrend, setLoadingTrend] = useState(true);
 
     const handleNewQuotation = () => router.push("/new-quotation");
 
@@ -118,10 +177,14 @@ const Dashboard = () => {
             onFetchRecentQuotationsError: () => setLoadingRecent(false),
         }));
 
-        // Recent Quotations only carries customer_id from the backend; we
-        // need the customer list loaded so we can resolve a display name
-        // (see customerLookup below). Fetched here rather than relying on
-        // the user having already visited the Customers page first.
+        // NEW (Point 10) — last 6 months of revenue for the trend chart.
+        dispatch(fetchRevenueTrend({
+            param: { months: 6 },
+            onFetchRevenueTrendSuccess: () => setLoadingTrend(false),
+            onFetchRevenueTrendFailure: () => setLoadingTrend(false),
+            onFetchRevenueTrendError: () => setLoadingTrend(false),
+        }));
+
         dispatch(fetchCustomers({
             param: { limit: 1000 },
             onFetchCustomersSuccess: () => { },
@@ -130,9 +193,6 @@ const Dashboard = () => {
         }));
     }, [dispatch]);
 
-    // customer_id -> company name. Built from live Redux state (not baked
-    // into the fetchRecentQuotations dispatch) so it stays correct
-    // regardless of whether customers or quotations finish loading first.
     const customerLookup = customers.reduce((acc, c) => {
         const id = c._id || c.id;
         acc[id] = c.companyName;
@@ -142,15 +202,6 @@ const Dashboard = () => {
     const resolveCustomerName = (quotation) =>
         customerLookup[quotation.customerId] || quotation.customerName || `Customer #${quotation.customerId}`;
 
-    // NOTE: the backend /dashboard/summary endpoint does not break quotations
-    // down by accepted/pending — that breakdown comes from /dashboard/status-summary
-    // (draft, sent, approved, rejected). "Pending" here is draft + sent combined,
-    // since the backend has no single "pending" status of its own.
-    //
-    // KNOWN_STATUSES below is the exhaustive set this calculation assumes.
-    // If the backend ever adds a real "pending" (or any other) status,
-    // this won't double-count it silently — it'll show up as an
-    // "unrecognized status" warning below instead of corrupting the number.
     const KNOWN_STATUSES = ["draft", "sent", "approved", "rejected"];
     if (process.env.NODE_ENV !== "production" && statusSummary) {
         const unknown = Object.keys(statusSummary).filter((k) => !KNOWN_STATUSES.includes(k));
@@ -230,6 +281,12 @@ const Dashboard = () => {
                     {statCards.map((card) => (
                         <StatCard key={card.label} {...card} />
                     ))}
+                </div>
+
+                {/* NEW (Point 10): Revenue trend chart */}
+                <div className="bg-white rounded-xl border border-slate-100 p-6 mb-6">
+                    <h2 className="text-base font-semibold text-slate-800 mb-4">Revenue Trend (Last 6 Months)</h2>
+                    <RevenueTrendChart data={revenueTrend} loading={loadingTrend} />
                 </div>
 
                 {/* Lower panels */}

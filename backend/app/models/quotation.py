@@ -37,6 +37,13 @@ class Quotation(Base):
     # Status
     status = Column(String, default="draft")
 
+    # NEW (Point 10 enhancement) — the frontend's QuotationsList.js already
+    # had a "Valid Until" column wired up to display this, but it never
+    # existed on the backend model, so it was permanently blank. Nullable
+    # so existing rows don't break; the create route defaults it to 15
+    # days from creation unless the user picks a different date.
+    valid_until = Column(DateTime(timezone=True), nullable=True)
+
     # User who created quotation
     created_by = Column(Integer, ForeignKey("users.id"))
 

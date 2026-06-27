@@ -9,7 +9,9 @@ import {
     fetchQuotationItems,
     downloadQuotationPdf,
     sendQuotation,
+    duplicateQuotation,
     generateAiQuotation,
+    duplicateQuotation,
     setQuotations,
     setSelectedQuotation,
     addQuotationToList,
@@ -20,22 +22,19 @@ import {
 } from "@/app/slices/QuotationSlice/QuotationSlice";
 import { call, put, takeLatest } from "redux-saga/effects";
 
+const formatDateForDisplay = (iso) => {
+    if (!iso) return undefined;
+    try {
+        return new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+    } catch {
+        return undefined;
+    }
+};
+
 // ── Field mapping helper ─────────────────────────────────────
 // Backend QuotationResponse (quotation_schema.py) returns snake_case fields:
 // quotation_number, customer_id, subtotal, discount, tax, grand_total,
-// status, created_at.
-//
-// NOTE on gaps:
-// - `customerName`: the backend only returns customer_id, not a joined name.
-//   We resolve it here from an optional `customerLookup` map (id -> company
-//   name) if the caller has one (e.g. from the already-loaded customer list).
-//   If no lookup is supplied, we fall back to showing the id. The detail
-//   view (QuotationDetailView.js) resolves the full customer record
-//   separately via fetchCustomerById, so this fallback only matters for
-//   list/dashboard contexts.
-// - `validUntil`: the backend Quotation model has no validity-date concept
-//   at all. Left undefined here rather than fabricated — if you need this,
-//   it requires a new column/field on the backend Quotation model first.
+// status, created_at, valid_until.
 const toFrontendQuotation = (q, customerLookup = {}) => ({
     id: q.id,
     quoteNumber: q.quotation_number,
@@ -46,14 +45,13 @@ const toFrontendQuotation = (q, customerLookup = {}) => ({
     tax: q.tax,
     grandTotal: q.grand_total,
     status: q.status,
-    createdAt: q.created_at, // NEW — now returned by the backend schema
-    // validUntil: not provided by backend
+    createdAt: q.created_at,
+    validUntil: formatDateForDisplay(q.valid_until),
+    validUntilRaw: q.valid_until,
 });
 
 // ============================================================
 // SAGA: createQuotation
-// PURPOSE: param shape matches backend QuotationCreate directly:
-//          { customer_id, discount, tax, items: [{ product_id, quantity }] }
 // ============================================================
 function* onCreateQuotation(action) {
     const { param, onCreateQuotationSuccess, onCreateQuotationFailure, onCreateQuotationError } = action.payload || {};
@@ -64,8 +62,6 @@ function* onCreateQuotation(action) {
         if (response.status === 200 || response.status === 201) {
             const quotation = toFrontendQuotation(response.data, param?.customerLookup);
             yield put(addQuotationToList(quotation));
-            // Also stash as "selected" so a post-create view (popup) can
-            // render immediately without an extra fetch.
             yield put(setSelectedQuotation(quotation));
             if (onCreateQuotationSuccess) yield call(onCreateQuotationSuccess, quotation);
         } else {
@@ -87,8 +83,6 @@ function* onFetchQuotations(action) {
     const { param, onFetchQuotationsSuccess, onFetchQuotationsFailure, onFetchQuotationsError } = action.payload || {};
 
     try {
-        // param may optionally include `customerLookup: { [id]: companyName }`
-        // built by the caller from already-loaded customers, for display only.
         const { customerLookup, ...queryParams } = param || {};
         const response = yield call(NetworkManager.getQuotations, queryParams);
 
@@ -135,7 +129,6 @@ export function* onWatchFetchQuotationById() {
 
 // ============================================================
 // SAGA: updateQuotation
-// PURPOSE: param: { quotationId, ...QuotationUpdate fields, customerLookup? }
 // ============================================================
 function* onUpdateQuotation(action) {
     const { param, onUpdateQuotationSuccess, onUpdateQuotationFailure, onUpdateQuotationError } = action.payload || {};
@@ -163,10 +156,6 @@ export function* onWatchUpdateQuotation() {
 
 // ============================================================
 // SAGA: updateQuotationStatus
-// PURPOSE: param: { quotationId, status }
-//          Backend route is PATCH /quotations/{id}/status?status=...
-//          Used for both the generic status dropdown AND the Accept/Reject
-//          buttons on the detail view (status="approved" / "rejected").
 // ============================================================
 function* onUpdateQuotationStatus(action) {
     const { param, onUpdateQuotationStatusSuccess, onUpdateQuotationStatusFailure, onUpdateQuotationStatusError } = action.payload || {};
@@ -240,10 +229,6 @@ export function* onWatchFetchQuotationItems() {
 
 // ============================================================
 // SAGA: downloadQuotationPdf
-// PURPOSE: response.data is a Blob (axios responseType: 'blob').
-//          We trigger a browser download via a temporary <a> link rather
-//          than returning the blob through state, since binary blobs don't
-//          belong in serializable Redux state.
 // ============================================================
 function* onDownloadQuotationPdf(action) {
     const { param, onDownloadQuotationPdfSuccess, onDownloadQuotationPdfFailure, onDownloadQuotationPdfError } = action.payload || {};
@@ -300,10 +285,33 @@ export function* onWatchSendQuotation() {
 }
 
 // ============================================================
+// SAGA: duplicateQuotation
+// NEW (Point 10) — clones a quotation via POST /quotations/{id}/duplicate
+// ============================================================
+function* onDuplicateQuotation(action) {
+    const { param, onDuplicateQuotationSuccess, onDuplicateQuotationFailure, onDuplicateQuotationError } = action.payload || {};
+
+    try {
+        const response = yield call(NetworkManager.duplicateQuotation, param?.quotationId);
+
+        if (response.status === 200 || response.status === 201) {
+            const quotation = toFrontendQuotation(response.data, param?.customerLookup);
+            yield put(addQuotationToList(quotation));
+            if (onDuplicateQuotationSuccess) yield call(onDuplicateQuotationSuccess, quotation);
+        } else {
+            if (onDuplicateQuotationFailure) yield call(onDuplicateQuotationFailure, response.data);
+        }
+    } catch (error) {
+        if (onDuplicateQuotationError) yield call(onDuplicateQuotationError, error);
+    }
+}
+
+export function* onWatchDuplicateQuotation() {
+    yield takeLatest(duplicateQuotation.type, onDuplicateQuotation);
+}
+
+// ============================================================
 // SAGA: generateAiQuotation
-// PURPOSE: param: { requirement: string }
-//          Returns a priced breakdown (not a persisted quotation) — caller
-//          decides whether to then call createQuotation with the result.
 // ============================================================
 function* onGenerateAiQuotation(action) {
     const { param, onGenerateAiQuotationSuccess, onGenerateAiQuotationFailure, onGenerateAiQuotationError } = action.payload || {};
@@ -323,4 +331,67 @@ function* onGenerateAiQuotation(action) {
 
 export function* onWatchGenerateAiQuotation() {
     yield takeLatest(generateAiQuotation.type, onGenerateAiQuotation);
+}
+
+// ============================================================
+// SAGA: duplicateQuotation
+// NEW (Point 10 enhancement) — "Clone Quotation".
+// PURPOSE: param: { quotationId }
+//   1. Fetch the source quotation's items + header.
+//   2. Create a brand new quotation (new quotation_number, status reset
+//      to "draft", fresh valid_until via the backend's own 15-day default)
+//      with the same customer, discount, tax, and line items.
+// This intentionally does NOT call a dedicated backend "/duplicate"
+// endpoint — composing the two existing endpoints client-side avoids
+// adding new backend surface area for what's fundamentally just
+// "create with pre-filled values".
+// ============================================================
+function* onDuplicateQuotation(action) {
+    const { param, onDuplicateQuotationSuccess, onDuplicateQuotationFailure, onDuplicateQuotationError } = action.payload || {};
+
+    try {
+        const sourceResponse = yield call(NetworkManager.getQuotationById, param?.quotationId);
+        if (sourceResponse.status !== 200) {
+            if (onDuplicateQuotationFailure) yield call(onDuplicateQuotationFailure, sourceResponse.data);
+            return;
+        }
+
+        const itemsResponse = yield call(NetworkManager.getQuotationItems, param?.quotationId);
+        if (itemsResponse.status !== 200) {
+            if (onDuplicateQuotationFailure) yield call(onDuplicateQuotationFailure, itemsResponse.data);
+            return;
+        }
+
+        const source = sourceResponse.data;
+        const items = itemsResponse.data || [];
+
+        if (items.length === 0) {
+            if (onDuplicateQuotationFailure) {
+                yield call(onDuplicateQuotationFailure, { detail: "This quotation has no items to duplicate." });
+            }
+            return;
+        }
+
+        const createResponse = yield call(NetworkManager.createQuotation, {
+            customer_id: source.customer_id,
+            discount: source.discount,
+            tax: source.tax,
+            items: items.map((i) => ({ product_id: i.product_id, quantity: i.quantity })),
+        });
+
+        if (createResponse.status === 200 || createResponse.status === 201) {
+            const quotation = toFrontendQuotation(createResponse.data, param?.customerLookup);
+            yield put(addQuotationToList(quotation));
+            yield put(setSelectedQuotation(quotation));
+            if (onDuplicateQuotationSuccess) yield call(onDuplicateQuotationSuccess, quotation);
+        } else {
+            if (onDuplicateQuotationFailure) yield call(onDuplicateQuotationFailure, createResponse.data);
+        }
+    } catch (error) {
+        if (onDuplicateQuotationError) yield call(onDuplicateQuotationError, error);
+    }
+}
+
+export function* onWatchDuplicateQuotation() {
+    yield takeLatest(duplicateQuotation.type, onDuplicateQuotation);
 }
