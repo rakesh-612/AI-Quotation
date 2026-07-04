@@ -12,7 +12,16 @@ from langchain_groq import ChatGroq
 
 load_dotenv()
 
-llm = ChatGroq(model="llama-3.3-70b-versatile", api_key=os.getenv("GROQ_API_KEY"))
+# Lazily construct the Groq client (see ai_service.py) so a missing key
+# cannot crash the app at import time.
+_llm = None
+
+
+def _get_llm():
+    global _llm
+    if _llm is None:
+        _llm = ChatGroq(model="llama-3.3-70b-versatile", api_key=os.getenv("GROQ_API_KEY"))
+    return _llm
 
 
 class AIQuotationUnavailable(RuntimeError):
@@ -66,7 +75,7 @@ Requirement:
 """
 
     try:
-        response = llm.invoke(prompt)
+        response = _get_llm().invoke(prompt)
     except Exception as e:
         print(f"[AI quotation error] {e}")
         raise AIQuotationUnavailable(

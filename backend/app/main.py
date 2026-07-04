@@ -45,7 +45,14 @@ Base.metadata.create_all(bind=engine)
 # Retrieve the frontend origin URL from environment variables.
 # Used to restrict CORS to only the known frontend application.
 # Defaults to "http://localhost:3000" for local development if not set in .env.
-FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
+# Comma-separated list so extra origins (e.g. a custom production domain)
+# can be added on the host without code changes:
+#   FRONTEND_URL=https://app.example.com,https://staging.example.com
+FRONTEND_URLS = [
+    o.strip()
+    for o in os.getenv("FRONTEND_URL", "http://localhost:3000").split(",")
+    if o.strip()
+]
 
 # Register CORS (Cross-Origin Resource Sharing) middleware.
 # Required to allow the frontend (running on a different origin) to make
@@ -60,7 +67,7 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:3000",
         "http://127.0.0.1:3000",
-        FRONTEND_URL,
+        *FRONTEND_URLS,
     ],
 
     allow_origin_regex=r"https://.*\.vercel\.app",
