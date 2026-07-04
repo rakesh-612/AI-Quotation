@@ -10,8 +10,20 @@ from langchain_core.messages import SystemMessage, HumanMessage
 
 load_dotenv()
 
-llm = ChatGroq(model="llama-3.3-70b-versatile",
-               api_key=os.getenv("GROQ_API_KEY"))
+# Lazily construct the Groq client so a missing/invalid GROQ_API_KEY
+# surfaces as a friendly in-chat message (handled in ask_ai) instead of
+# crashing the whole app at import time and taking every endpoint down.
+_llm = None
+
+
+def _get_llm():
+    global _llm
+    if _llm is None:
+        api_key = os.getenv("GROQ_API_KEY")
+        if not api_key:
+            raise RuntimeError("GROQ_API_KEY is not set")
+        _llm = ChatGroq(model="llama-3.3-70b-versatile", api_key=api_key)
+    return _llm
 
 # ENHANCEMENT (Point 10, enhancement 4/4 — the real fix for the
 # hallucination issue flagged in Point 6): this assistant previously had
@@ -79,7 +91,7 @@ def ask_ai(prompt: str, business_context: str | None = None) -> str:
     )
 
     try:
-        response = llm.invoke([
+        response = _get_llm().invoke([
             SystemMessage(content=system_content),
             HumanMessage(content=prompt),
         ])

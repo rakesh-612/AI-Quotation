@@ -66,7 +66,7 @@ def _build_business_context(db: Session, user_id: int) -> str:
         created = q.created_at.strftime("%d %b %Y") if q.created_at else "unknown date"
         recent_lines.append(
             f"- {q.quotation_number} | customer: {company_name or f'#{q.customer_id}'} "
-            f"| status: {q.status} | total: ₹{q.grand_total:.2f} | created: {created}"
+            f"| status: {q.status} | total: ₹{(q.grand_total or 0):.2f} | created: {created}"
         )
 
     lines = [
@@ -95,7 +95,18 @@ def generate(
     current_user: User = Depends(get_current_user)
 ):
 
-    business_context = _build_business_context(db, current_user.id)
+    # Build the grounding snapshot defensively - a single malformed/legacy
+    # row (e.g. a NULL grand_total) must never turn a chat request into a
+    # raw 500. If context assembly fails, answer without it instead.
+    try:
+        business_context = _build_business_context(db, current_user.id)
+    except Exception as e:
+        print(f"[AI context error] {e}")
+        business_context = None
+
+    # ask_ai already catches Groq errors and returns a friendly string,
+    # so this endpoint returns 200 with a usable message even when the
+    # model provider is down, rate-limited, or misconfigured.
     result = ask_ai(data.prompt, business_context)
 
     return {
