@@ -304,65 +304,6 @@ def get_quotation_items(
     return db.query(QuotationItem).filter(QuotationItem.quotation_id == quotation_id).all()
 
 
-@router.post("/{quotation_id}/duplicate", response_model=QuotationResponse)
-def duplicate_quotation(
-    quotation_id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    """
-    NEW (Point 10 enhancement) — clones an existing quotation: same
-    customer, items, discount, and tax, but a fresh quotation_number,
-    created_at, valid_until (15 days out), and status reset to "draft".
-    Useful for re-quoting a repeat customer without re-entering everything.
-    """
-
-    source = db.query(Quotation).filter(
-        Quotation.id == quotation_id,
-        Quotation.created_by == current_user.id
-    ).first()
-
-    if not source:
-        raise HTTPException(status_code=404, detail="Quotation not found")
-
-    source_items = db.query(QuotationItem).filter(
-        QuotationItem.quotation_id == source.id
-    ).all()
-
-    quotation_count = db.query(Quotation).filter(
-        Quotation.created_by == current_user.id
-    ).count()
-    quotation_number = f"QTN-{quotation_count + 1:05d}"
-
-    clone = Quotation(
-        quotation_number=quotation_number,
-        customer_id=source.customer_id,
-        discount=source.discount,
-        tax=source.tax,
-        status="draft",
-        created_by=current_user.id,
-        valid_until=datetime.now(timezone.utc) + timedelta(days=15),
-        subtotal=source.subtotal,
-        grand_total=source.grand_total,
-    )
-    db.add(clone)
-    db.commit()
-    db.refresh(clone)
-
-    for item in source_items:
-        db.add(QuotationItem(
-            quotation_id=clone.id,
-            product_id=item.product_id,
-            quantity=item.quantity,
-            unit_price=item.unit_price,
-            line_total=item.line_total,
-        ))
-    db.commit()
-    db.refresh(clone)
-
-    return clone
-
-
 @router.delete("/{quotation_id}")
 def delete_quotation(
     quotation_id: int,

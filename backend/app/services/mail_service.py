@@ -30,7 +30,7 @@ BREVO_API_KEY = os.getenv("BREVO_API_KEY")
 # SENDER_EMAIL = os.getenv("MAIL_SENDER_EMAIL")
 
 SENDER_NAME = "AI Quotation"
-SENDER_EMAIL = "raguisdon6121995@gmail.com"
+SENDER_EMAIL = os.getenv("MAIL_SENDER_EMAIL", "raguisdon6121995@gmail.com")
 
 if not SENDER_EMAIL:
     print(
