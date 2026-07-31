@@ -4,6 +4,7 @@
 # ============================================================
 
 import json
+import logging
 import os
 import re
 
@@ -11,6 +12,9 @@ from dotenv import load_dotenv
 from langchain_groq import ChatGroq
 
 load_dotenv()
+logger = logging.getLogger(__name__)
+
+logger = logging.getLogger(__name__)
 
 # Lazily construct the Groq client (see ai_service.py) so a missing key
 # cannot crash the app at import time.
@@ -77,7 +81,7 @@ Requirement:
     try:
         response = _get_llm().invoke(prompt)
     except Exception as e:
-        print(f"[AI quotation error] {e}")
+        logger.exception("Groq call failed during product extraction")
         raise AIQuotationUnavailable(
             "AI matching is temporarily unavailable. Please try again in a "
             "moment, or add items manually below."

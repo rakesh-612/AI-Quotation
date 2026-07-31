@@ -22,8 +22,6 @@ import {
     ResponsiveContainer,
 } from "recharts";
 import { fetchDashboardSummary, fetchStatusSummary, fetchRecentQuotations, fetchRevenueTrend } from "@/app/slices/DashboardSlice/DashboardSlice";
-import { fetchCustomers } from "@/app/slices/CustomerSlice/CustomerSlice";
-import AppShell from "../../sidebar/components/Sidebar";
 
 const formatINR = (val) =>
     `₹${Number(val || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -148,7 +146,6 @@ const Dashboard = () => {
     const statusSummary = useSelector((state) => state.dashboard?.statusSummary);
     const recentQuotations = useSelector((state) => state.dashboard?.recentQuotations ?? []);
     const revenueTrend = useSelector((state) => state.dashboard?.revenueTrend ?? []);
-    const customers = useSelector((state) => state.customer?.list ?? []);
 
     const [loadingRecent, setLoadingRecent] = useState(true);
     const [loadingStatus, setLoadingStatus] = useState(true);
@@ -185,22 +182,14 @@ const Dashboard = () => {
             onFetchRevenueTrendError: () => setLoadingTrend(false),
         }));
 
-        dispatch(fetchCustomers({
-            param: { limit: 1000 },
-            onFetchCustomersSuccess: () => { },
-            onFetchCustomersFailure: () => { },
-            onFetchCustomersError: () => { },
-        }));
+        // FIX (M-5): removed the `fetchCustomers({ limit: 1000 })` call that
+        // pulled the entire customer catalogue just to label recent-quotation
+        // rows. The recent-quotations endpoint now returns customer_name for
+        // each row directly.
     }, [dispatch]);
 
-    const customerLookup = customers.reduce((acc, c) => {
-        const id = c._id || c.id;
-        acc[id] = c.companyName;
-        return acc;
-    }, {});
-
     const resolveCustomerName = (quotation) =>
-        customerLookup[quotation.customerId] || quotation.customerName || `Customer #${quotation.customerId}`;
+        quotation.customerName || `Customer #${quotation.customerId}`;
 
     const KNOWN_STATUSES = ["draft", "sent", "approved", "rejected"];
     if (process.env.NODE_ENV !== "production" && statusSummary) {
@@ -259,8 +248,8 @@ const Dashboard = () => {
     const hasStatusData = statusRows.some((r) => r.count > 0);
 
     return (
-        <AppShell>
-            <div className="flex-1 p-8">
+        <>
+            <div className="flex-1 p-4 sm:p-6 lg:p-8">
                 {/* Page header */}
                 <div className="flex items-start justify-between mb-8">
                     <div>
@@ -277,7 +266,7 @@ const Dashboard = () => {
                 </div>
 
                 {/* Stat cards grid */}
-                <div className="grid grid-cols-4 gap-4 mb-6">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
                     {statCards.map((card) => (
                         <StatCard key={card.label} {...card} />
                     ))}
@@ -290,7 +279,7 @@ const Dashboard = () => {
                 </div>
 
                 {/* Lower panels */}
-                <div className="grid grid-cols-[1fr_340px] gap-4">
+                <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-4">
                     {/* Recent Quotations */}
                     <div className="bg-white rounded-xl border border-slate-100 p-6">
                         <div className="flex items-center justify-between mb-4">
@@ -356,7 +345,7 @@ const Dashboard = () => {
                     </div>
                 </div>
             </div>
-        </AppShell>
+        </>
     );
 };
 

@@ -4,34 +4,27 @@
 # OTPs are 6-digit numeric strings used for passwordless authentication.
 # ============================================================
 
-# --- Standard library imports ---
-# FIX: was using `random`, which is a pseudo-random generator not designed
-# for security-sensitive values — its output is statistically predictable
-# given enough samples, which matters here because this OTP *is* the
-# entire authentication factor (there's no password). `secrets` is
-# Python's CSPRNG-backed module, specifically intended for exactly this
-# use case (tokens, OTPs, password reset codes, etc.).
+# `secrets` is Python's CSPRNG-backed module, the right tool for OTPs since
+# this code *is* the entire authentication factor (there is no password).
+import hmac
 import secrets
 
 
 def generate_otp() -> str:
     """
-    Generates a random 6-digit numeric OTP code using a cryptographically
-    secure random number generator.
-
-    Returned as a string to preserve type consistency with DB storage
-    and request schema validation (VerifyOTPRequest.otp: str).
-
-    Returns:
-        str: A 6-digit numeric OTP code as a string (e.g., "048291").
-             Leading zeros are preserved (zero-padded to 6 digits), unlike
-             the previous randint(100000, 999999) approach which could
-             never produce a leading zero — a subtle behavioral difference
-             that's actually more correct: real OTPs shouldn't have a
-             reduced range that excludes leading-zero codes.
-
-    Example:
-        >>> generate_otp()
-        "048291"
+    Generate a cryptographically-random 6-digit numeric OTP, zero-padded so
+    leading-zero codes ("048291") are possible.
     """
     return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def verify_otp_value(stored: str, submitted: str) -> bool:
+    """
+    Constant-time comparison of a submitted OTP against the stored one.
+
+    FIX (H-5): the verify route used to look the OTP up with a DB-level
+    `OTP.otp == submitted` filter, which is a plain string comparison and a
+    timing side-channel. Fetching by email and comparing here with
+    hmac.compare_digest removes that channel.
+    """
+    return hmac.compare_digest(str(stored), str(submitted))

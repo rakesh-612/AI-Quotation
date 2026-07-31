@@ -23,7 +23,8 @@ const toFrontendQuotation = (q, customerLookup = {}) => ({
     id: q.id,
     quoteNumber: q.quotation_number,
     customerId: q.customer_id,
-    customerName: customerLookup[q.customer_id] || `Customer #${q.customer_id}`,
+    // M-5: recent-quotations now includes customer_name resolved server-side.
+    customerName: q.customer_name || customerLookup[q.customer_id] || `Customer #${q.customer_id}`,
     subtotal: q.subtotal,
     discount: q.discount,
     tax: q.tax,

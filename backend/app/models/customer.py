@@ -62,8 +62,11 @@ class Customer(Base):
     # Customer address
     address = Column(String)
 
-    # Reference to the user who created this customer
-    created_by = Column(Integer, ForeignKey("users.id"))
+    # Reference to the user who created this customer.
+    # FIX (performance): index=True - every query in this app filters on
+    # created_by for tenant scoping, so without an index each one is a
+    # sequential scan over the whole table.
+    created_by = Column(Integer, ForeignKey("users.id"), index=True)
 
     # UTC timestamp when the customer record was created
     created_at = Column(

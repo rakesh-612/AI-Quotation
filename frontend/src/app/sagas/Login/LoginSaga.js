@@ -9,7 +9,6 @@ function* onLogin(action) {
     try {
         // Call your custom API instead of Firebase
         const response = yield call(NetworkManager.login, param);
-        console.log("NetworkManager.email response:", response);
 
         if (response.status === 200) {
             // Optional: Save email to localStorage if needed
@@ -36,7 +35,6 @@ function* onVerifyOTP(action) {
     try {
         // Call your custom API instead of Firebase
         const response = yield call(NetworkManager.verifyOTP, param);
-        console.log("NetworkManager.email response:", response);
 
         if (response.status === 200) {
             if (onVerifyOTPSuccess) yield call(onVerifyOTPSuccess, response.data);

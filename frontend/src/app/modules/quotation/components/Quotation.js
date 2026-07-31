@@ -25,8 +25,6 @@ import { Sparkles, Plus, Trash2, Save, AlertTriangle, CheckCircle2 } from "lucid
 import { fetchCustomers } from "@/app/slices/CustomerSlice/CustomerSlice";
 import { fetchProducts } from "@/app/slices/ProductSlice/ProductSlice";
 import { generateAiQuotation, createQuotation } from "@/app/slices/QuotationSlice/QuotationSlice";
-
-import AppShell from "../../sidebar/components/Sidebar";
 import QuotationViewModal from "./QuotationViewModal";
 
 const formatINR = (val) =>
@@ -272,11 +270,11 @@ const NewQuotation = () => {
     };
 
     return (
-        <AppShell>
-            <div className="flex-1 p-8 bg-[#F0EFEB] min-h-screen">
+        <>
+            <div className="flex-1 p-4 sm:p-6 lg:p-8 bg-[#F0EFEB] min-h-screen">
                 <h1 className="text-2xl font-bold text-slate-800 mb-6">New Quotation</h1>
 
-                <div className="grid grid-cols-[1fr_340px] gap-4">
+                <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-4">
                     {/* ── Left column ─────────────────────────── */}
                     <div className="space-y-4">
                         {/* Customer */}
@@ -448,7 +446,8 @@ const NewQuotation = () => {
                                         <CheckCircle2 size={14} /> Add to Quotation
                                     </button>
                                 </div>
-                                <table className="w-full text-sm">
+                                <div className="overflow-x-auto">
+                                <table className="w-full text-sm min-w-[640px]">
                                     <thead>
                                         <tr className="text-left text-xs text-slate-400 border-b border-slate-100">
                                             <th className="px-6 py-2.5 font-medium">Description</th>
@@ -475,6 +474,7 @@ const NewQuotation = () => {
                                         ))}
                                     </tbody>
                                 </table>
+                                </div>
                                 {aiReview.unmatched_products?.length > 0 && (
                                     <div className="px-6 py-3 bg-amber-50 border-t border-amber-100 text-xs text-amber-700">
                                         Not found in your catalog: {aiReview.unmatched_products.join(", ")}. Add these
@@ -494,7 +494,8 @@ const NewQuotation = () => {
                                     No items yet. Use the AI Generator or add products manually above.
                                 </div>
                             ) : (
-                                <table className="w-full text-sm">
+                                <div className="overflow-x-auto">
+                                <table className="w-full text-sm min-w-[640px]">
                                     <thead>
                                         <tr className="text-left text-xs text-slate-400 border-b border-slate-100">
                                             <th className="px-6 py-2.5 font-medium">Description</th>
@@ -533,6 +534,7 @@ const NewQuotation = () => {
                                         ))}
                                     </tbody>
                                 </table>
+                                </div>
                             )}
                         </div>
                     </div>
@@ -623,7 +625,7 @@ const NewQuotation = () => {
             {createdQuotationId && (
                 <QuotationViewModal quotationId={createdQuotationId} onClose={handleCloseViewModal} />
             )}
-        </AppShell>
+        </>
     );
 };
 

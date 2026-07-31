@@ -3,7 +3,6 @@
 import { useState, useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { toast } from "react-hot-toast";
-import AppShell from "../../sidebar/components/Sidebar";
 import { fetchSettings, updateSettings } from "@/app/slices/SettingsSlice/SettingsSlice";
 
 // ============================================================
@@ -41,7 +40,7 @@ const SettingsContent = () => {
     const dispatch = useDispatch();
     const profile = useSelector((state) => state.settings?.profile);
 
-    const [form, setForm] = useState({ companyName: "", gstin: "", address: "", logoUrl: "" });
+    const [form, setForm] = useState({ companyName: "", gstin: "", address: "", logoUrl: "", aiGroundingEnabled: true });
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [dirty, setDirty] = useState(false);
@@ -68,6 +67,12 @@ const SettingsContent = () => {
     const handleChange = (e) => {
         const { name, value } = e.target;
         setForm((prev) => ({ ...prev, [name]: value }));
+        setDirty(true);
+    };
+
+    // M-13: boolean toggle for the AI-grounding opt-out.
+    const handleToggle = (name) => {
+        setForm((prev) => ({ ...prev, [name]: !prev[name] }));
         setDirty(true);
     };
 
@@ -100,7 +105,7 @@ const SettingsContent = () => {
     };
 
     return (
-        <div className="flex-1 p-8">
+        <div className="flex-1 p-4 sm:p-6 lg:p-8">
             <h1 className="text-2xl font-bold text-slate-800 mb-6">Settings</h1>
 
             <div className="space-y-5 max-w-2xl">
@@ -164,6 +169,32 @@ const SettingsContent = () => {
                                 </div>
                             )}
 
+                            {/* M-13: privacy control for AI grounding. When off,
+                                the AI chat is NOT given the user's real customer
+                                names, quotation figures, or revenue - the backend
+                                skips building the business-data snapshot entirely. */}
+                            <div className="flex items-start justify-between gap-4 p-4 rounded-lg bg-slate-50 border border-slate-100">
+                                <div>
+                                    <p className="text-sm font-medium text-slate-800">Use my business data in AI chat</p>
+                                    <p className="text-xs text-slate-400 mt-1 max-w-md">
+                                        When on, the AI assistant can reference your customers, quotations and
+                                        revenue to answer questions. Turn off to keep that data out of AI requests;
+                                        the assistant will still help with general tasks.
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    role="switch"
+                                    aria-checked={form.aiGroundingEnabled}
+                                    onClick={() => handleToggle("aiGroundingEnabled")}
+                                    className={`relative shrink-0 inline-flex h-6 w-11 items-center rounded-full transition-colors ${form.aiGroundingEnabled ? "bg-blue-600" : "bg-slate-300"}`}
+                                >
+                                    <span
+                                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${form.aiGroundingEnabled ? "translate-x-6" : "translate-x-1"}`}
+                                    />
+                                </button>
+                            </div>
+
                             <button
                                 onClick={handleSave}
                                 disabled={!canSave}
@@ -183,9 +214,9 @@ const SettingsContent = () => {
 };
 
 const Settings = () => (
-    <AppShell>
+    <>
         <SettingsContent />
-    </AppShell>
+    </>
 );
 
 export default Settings;

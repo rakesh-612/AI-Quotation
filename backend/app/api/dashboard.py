@@ -1,184 +1,141 @@
 # ============================================================
-# dashboard_router.py
-# Handles Dashboard APIs.
-# Provides summary statistics and analytics data.
+# dashboard.py
+# Dashboard summary statistics and analytics data.
 # ============================================================
 
-# --- Third-party imports ---
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
-# --- Internal module imports ---
 from app.database.database import get_db
-
 from app.models.customer import Customer
 from app.models.product import Product
 from app.models.quotation import Quotation
-
 from app.services.auth_service import get_current_user
 from app.models.user import User
 
-# Initialize router
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
+_KNOWN_STATUSES = ("draft", "sent", "approved", "rejected")
 
-# ============================================================
-# ROUTE: GET /summary
-# PURPOSE: Dashboard overview statistics
-# ============================================================
+
 @router.get("/summary")
-def dashboard_summary(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    """
-    Returns overall dashboard statistics.
-
-    Includes:
-        - Total customers
-        - Total products
-        - Total quotations
-        - Total revenue
-    """
-
+def dashboard_summary(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     total_customers = db.query(Customer).filter(
-        Customer.created_by == current_user.id).count()
-
+        Customer.created_by == current_user.id
+    ).count()
     total_products = db.query(Product).filter(
-        Product.created_by == current_user.id).count()
-
+        Product.created_by == current_user.id
+    ).count()
     total_quotations = db.query(Quotation).filter(
-        Quotation.created_by == current_user.id).count()
-
-    # Calculate total revenue — scoped to current user only
-    total_revenue = db.query(
-        func.coalesce(
-            func.sum(Quotation.grand_total),
-            0
-        )
-    ).filter(
         Quotation.created_by == current_user.id
-    ).scalar()
+    ).count()
+
+    total_revenue = db.query(
+        func.coalesce(func.sum(Quotation.grand_total), 0)
+    ).filter(Quotation.created_by == current_user.id).scalar()
 
     return {
         "total_customers": total_customers,
         "total_products": total_products,
         "total_quotations": total_quotations,
-        "total_revenue": total_revenue
+        "total_revenue": total_revenue,
     }
 
 
-# ============================================================
-# ROUTE: GET /recent-quotations
-# PURPOSE: Get latest quotations
-# ============================================================
 @router.get("/recent-quotations")
 def recent_quotations(
-    limit: int = 10,
+    # FIX (M-4/M-5): bounded so it can't be abused to dump the table.
+    limit: int = Query(10, ge=1, le=50),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+):
+    quotations = (
+        db.query(Quotation)
+        .filter(Quotation.created_by == current_user.id)
+        .order_by(Quotation.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+
+    # Resolve customer names in a single batched query rather than N lookups.
+    ids = {q.customer_id for q in quotations if q.customer_id is not None}
+    name_map = {}
+    if ids:
+        name_map = {
+            cid: name
+            for cid, name in db.query(Customer.id, Customer.company_name)
+            .filter(Customer.id.in_(ids))
+            .all()
+        }
+
+    return [
+        {
+            "id": q.id,
+            "quotation_number": q.quotation_number,
+            "customer_id": q.customer_id,
+            "customer_name": name_map.get(q.customer_id),
+            "subtotal": q.subtotal,
+            "tax": q.tax,
+            "discount": q.discount,
+            "grand_total": q.grand_total,
+            "status": q.status,
+        }
+        for q in quotations
+    ]
+
+
+@router.get("/status-summary")
+def status_summary(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
-    Returns latest quotations.
-
-    Query Params:
-        limit (int) — Number of records to return.
+    FIX (performance): this used to fire four separate COUNT queries. A single
+    GROUP BY does the same work in one round trip. Known statuses default to
+    0 so the shape is stable even before any quotations exist.
     """
-
-    quotations = db.query(Quotation).filter(
-        Quotation.created_by == current_user.id
-    ).order_by(Quotation.created_at.desc()).limit(limit).all()
-
-    return quotations
-
-
-# ============================================================
-# ROUTE: GET /status-summary
-# PURPOSE: Get quotation status counts
-# ============================================================
-@router.get("/status-summary")
-def status_summary(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    """
-    Returns quotation counts grouped by status.
-    """
-
-    draft = db.query(Quotation).filter(
-        Quotation.status == "draft", Quotation.created_by == current_user.id
-    ).count()
-
-    sent = db.query(Quotation).filter(
-        Quotation.status == "sent", Quotation.created_by == current_user.id
-    ).count()
-
-    approved = db.query(Quotation).filter(
-        Quotation.status == "approved", Quotation.created_by == current_user.id
-    ).count()
-
-    rejected = db.query(Quotation).filter(
-        Quotation.status == "rejected", Quotation.created_by == current_user.id
-    ).count()
-
-    return {
-        "draft": draft,
-        "sent": sent,
-        "approved": approved,
-        "rejected": rejected
-    }
+    rows = (
+        db.query(Quotation.status, func.count(Quotation.id))
+        .filter(Quotation.created_by == current_user.id)
+        .group_by(Quotation.status)
+        .all()
+    )
+    counts = {status: count for status, count in rows}
+    return {status: counts.get(status, 0) for status in _KNOWN_STATUSES}
 
 
-# ============================================================
-# ROUTE: GET /revenue
-# PURPOSE: Get total revenue
-# ============================================================
 @router.get("/revenue")
-def revenue(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    """
-    Returns total revenue from all quotations.
-    """
-
+def revenue(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     total_revenue = db.query(
-        func.coalesce(
-            func.sum(Quotation.grand_total),
-            0
-        )
-    ).filter(
-        Quotation.created_by == current_user.id
-    ).scalar()
-
-    return {
-        "revenue": total_revenue
-    }
+        func.coalesce(func.sum(Quotation.grand_total), 0)
+    ).filter(Quotation.created_by == current_user.id).scalar()
+    return {"revenue": total_revenue}
 
 
-# ============================================================
-# ROUTE: GET /revenue-trend
-# PURPOSE: NEW (Point 10 enhancement) — monthly revenue for the Dashboard
-# trend chart. Aggregated in Python rather than via a DB-specific
-# date-truncation function (e.g. Postgres's date_trunc), so this works
-# the same regardless of which database engine is configured —
-# SQLite, Postgres, etc. — without needing dialect-specific SQL.
-# ============================================================
 @router.get("/revenue-trend")
 def revenue_trend(
-    months: int = 6,
+    months: int = Query(6, ge=1, le=24),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
     """
-    Returns total revenue grouped by month for the last `months` months
-    (default 6), oldest first — shaped for a simple line/bar chart:
+    Monthly revenue for the last `months` months, oldest first, with empty
+    months included as revenue 0.
 
-        [{"month": "Jan 2026", "revenue": 12500.0}, ...]
-
-    Months with no quotations still appear, with revenue 0, so the chart
-    doesn't show gaps.
+    FIX (performance): selects only (created_at, grand_total) rather than
+    materialising whole Quotation rows into Python just to sum them. Kept
+    engine-agnostic (no date_trunc) so it works on SQLite and Postgres alike.
     """
-
-    months = max(1, min(months, 24))  # sane bounds — avoid absurd ranges
-
     now = datetime.now(timezone.utc)
-    # First day of the month `months - 1` months ago, e.g. for months=6
-    # and now=June, this lands on January 1st.
     start_year = now.year
     start_month = now.month - (months - 1)
     while start_month <= 0:
@@ -186,13 +143,15 @@ def revenue_trend(
         start_year -= 1
     range_start = datetime(start_year, start_month, 1, tzinfo=timezone.utc)
 
-    quotations = db.query(Quotation).filter(
-        Quotation.created_by == current_user.id,
-        Quotation.created_at >= range_start,
-    ).all()
+    rows = (
+        db.query(Quotation.created_at, Quotation.grand_total)
+        .filter(
+            Quotation.created_by == current_user.id,
+            Quotation.created_at >= range_start,
+        )
+        .all()
+    )
 
-    # Build an ordered list of the last N month buckets first, so every
-    # month appears even with zero revenue.
     buckets = []
     y, m = start_year, start_month
     for _ in range(months):
@@ -201,25 +160,18 @@ def revenue_trend(
         if m > 12:
             m = 1
             y += 1
+    lookup = {(b["year"], b["month"]): b for b in buckets}
 
-    bucket_lookup = {(b["year"], b["month"]): b for b in buckets}
-
-    for q in quotations:
-        if not q.created_at:
+    for created_at, grand_total in rows:
+        if not created_at:
             continue
-        key = (q.created_at.year, q.created_at.month)
-        if key in bucket_lookup:
-            bucket_lookup[key]["revenue"] += q.grand_total or 0
+        key = (created_at.year, created_at.month)
+        if key in lookup:
+            lookup[key]["revenue"] += grand_total or 0
 
-    month_names = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ]
-
+    month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     return [
-        {
-            "month": f"{month_names[b['month'] - 1]} {b['year']}",
-            "revenue": round(b["revenue"], 2),
-        }
+        {"month": f"{month_names[b['month'] - 1]} {b['year']}", "revenue": round(b["revenue"], 2)}
         for b in buckets
     ]

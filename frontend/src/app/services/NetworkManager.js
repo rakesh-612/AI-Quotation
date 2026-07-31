@@ -1,5 +1,5 @@
 import axios from "axios";
-import { isEmpty } from "../shared/utils";
+import { getToken, getRefreshToken, setSession, clearSession } from "../shared/auth";
 
 const APIURL = process.env.NEXT_PUBLIC_API_BASE_URL || "https://ai-quotation-lbyh.onrender.com/";
 
@@ -11,17 +11,57 @@ const axiosAIQutInstance = axios.create({
     baseURL: APIURL,
 });
 
-const handleAuthError = (error) => {
-    if (error?.response?.status === 401 && typeof window !== "undefined") {
-        localStorage.removeItem("authToken");
-        localStorage.removeItem("userEmail");
-        window.location.href = "/";
+// FIX (M-6, H-1): access tokens are now short-lived, so a request can 401
+// simply because the token expired mid-session. Rather than dumping the user
+// straight to /login on every expiry, the interceptor first tries to refresh
+// the token once (using the stored refresh token) and replay the request.
+// Only if refresh itself fails do we clear the WHOLE session - which now
+// includes the persisted Redux store (clearSession) so the next user on this
+// browser can't see the previous user's cached data - and redirect.
+let refreshInFlight = null;
+
+const doRefresh = async () => {
+    const refreshToken = getRefreshToken();
+    if (!refreshToken) return null;
+
+    // Collapse concurrent refreshes into a single request.
+    if (!refreshInFlight) {
+        refreshInFlight = axios
+            .post(`${APIURL}auth/refresh`, { refresh_token: refreshToken })
+            .then((res) => {
+                setSession({ token: res.data?.token, refreshToken: res.data?.refresh_token });
+                return res.data?.token || null;
+            })
+            .catch(() => null)
+            .finally(() => {
+                refreshInFlight = null;
+            });
+    }
+    return refreshInFlight;
+};
+
+const makeAuthErrorHandler = (instance) => async (error) => {
+    const original = error?.config;
+    const status = error?.response?.status;
+
+    if (status === 401 && original && !original._retried) {
+        original._retried = true;
+        const newToken = await doRefresh();
+        if (newToken) {
+            original.headers = { ...original.headers, Authorization: `Bearer ${newToken}` };
+            return instance(original);
+        }
+    }
+
+    if (status === 401 && typeof window !== "undefined") {
+        clearSession();
+        window.location.href = "/login";
     }
     return Promise.reject(error);
 };
 
-axiosAuthInstance.interceptors.response.use((res) => res, handleAuthError);
-axiosAIQutInstance.interceptors.response.use((res) => res, handleAuthError);
+axiosAuthInstance.interceptors.response.use((res) => res, makeAuthErrorHandler(axiosAuthInstance));
+axiosAIQutInstance.interceptors.response.use((res) => res, makeAuthErrorHandler(axiosAIQutInstance));
 
 const axiosHeaders = (isFormData, isFile) => {
     const headers = {
@@ -32,8 +72,9 @@ const axiosHeaders = (isFormData, isFile) => {
                 : "application/json",
     };
 
-    if (typeof window !== 'undefined' && !isEmpty(localStorage.getItem("authToken"))) {
-        headers.Authorization = "Bearer " + localStorage.getItem("authToken");
+    const token = getToken();
+    if (token) {
+        headers.Authorization = "Bearer " + token;
     }
 
     const headersInfo = { headers: { ...headers } };
@@ -87,6 +128,10 @@ const path = {
     login: "/auth/login",
     verifyOTP: "/auth/verify-otp",
     me: "/auth/me",
+    logout: "/auth/logout",
+    refresh: "/auth/refresh",
+
+    customerLookup: "/customers/lookup", // NEW (M-5) - slim id+name list
 
     quotations: "/quotations/",
     quotationById: "/quotations/",
@@ -125,6 +170,16 @@ const NetworkManager = {
 
     getCurrentUser: async () => {
         return await authRequests.get(path.me, false);
+    },
+
+    // FIX (M-6): server-side token revocation on logout.
+    logout: async () => {
+        return await authRequests.post(path.logout, {}, false);
+    },
+
+    // FIX (M-5): slim lookup for customer pickers, replacing limit:1000 fetches.
+    getCustomerLookup: async () => {
+        return await aiQutRequests.get(path.customerLookup, false);
     },
 
     createQuotation: async (params) => {

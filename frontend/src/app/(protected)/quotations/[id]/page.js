@@ -3,7 +3,6 @@
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import QuotationDetailView from "@/app/modules/quotation/components/QuotationDetailView";
-import AppShell from "@/app/modules/sidebar/components/Sidebar";
 
 // ============================================================
 // app/(protected)/quotations/[id]/page.js
@@ -24,7 +23,7 @@ const QuotationDetailPage = () => {
     const initialEdit = searchParams.get("edit") === "1";
 
     return (
-        <AppShell>
+        <>
             <div className="flex-1 flex flex-col">
                 <div className="px-8 pt-6">
                     <button
@@ -40,7 +39,7 @@ const QuotationDetailPage = () => {
                     initialEdit={initialEdit}
                 />
             </div>
-        </AppShell>
+        </>
     );
 };
 

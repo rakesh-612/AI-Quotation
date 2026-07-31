@@ -13,14 +13,26 @@ import {
 } from "@/app/slices/CustomerSlice/CustomerSlice";
 import { call, put, takeLatest } from "redux-saga/effects";
 
+// FIX (H-2): empty optional fields used to be sent as "" (or the controlled
+// inputs' default empty string), and the backend's EmailStr/validation
+// rejected "" as a malformed email - so saving a customer without an email
+// 422'd. We trim, and coerce blanks to null so optional fields are simply
+// omitted rather than sent as invalid empty strings. (The backend now also
+// normalises "" -> null as a second line of defense.)
+const orNull = (v) => {
+    if (v === undefined || v === null) return null;
+    const t = String(v).trim();
+    return t === "" ? null : t;
+};
+
 const toBackendPayload = (form) => ({
-    company_name: form.companyName,
-    contact_person: form.contactName,
-    email: form.email,
-    phone: form.phone,
-    gstin: form.gstin,
-    state: form.state,
-    address: form.address,
+    company_name: (form.companyName || "").trim(),
+    contact_person: (form.contactName || "").trim(),
+    email: orNull(form.email),
+    phone: orNull(form.phone),
+    gstin: orNull(form.gstin),
+    state: orNull(form.state),
+    address: orNull(form.address),
 });
 
 const toFrontendCustomer = (c) => ({
@@ -83,7 +95,11 @@ function* onAddCustomer(action) {
             if (onAddCustomerFailure) yield call(onAddCustomerFailure, response.data);
         }
     } catch (error) {
-        if (onAddCustomerError) yield call(onAddCustomerError, error);
+        // Route structured 4xx (e.g. validation) detail to Failure so the UI
+        // can show it; only network/5xx errors fall through to Error.
+        const data = error?.response?.data;
+        if (data && onAddCustomerFailure) yield call(onAddCustomerFailure, data);
+        else if (onAddCustomerError) yield call(onAddCustomerError, error);
     }
 }
 
@@ -143,7 +159,9 @@ function* onUpdateCustomer(action) {
             if (onUpdateCustomerFailure) yield call(onUpdateCustomerFailure, response.data);
         }
     } catch (error) {
-        if (onUpdateCustomerError) yield call(onUpdateCustomerError, error);
+        const data = error?.response?.data;
+        if (data && onUpdateCustomerFailure) yield call(onUpdateCustomerFailure, data);
+        else if (onUpdateCustomerError) yield call(onUpdateCustomerError, error);
     }
 }
 
@@ -168,7 +186,11 @@ function* onDeleteCustomer(action) {
             if (onDeleteCustomerFailure) yield call(onDeleteCustomerFailure, response.data);
         }
     } catch (error) {
-        if (onDeleteCustomerError) yield call(onDeleteCustomerError, error);
+        // H-7: the backend returns a 409 with an actionable detail when a
+        // customer still has quotations. Surface it via Failure.
+        const data = error?.response?.data;
+        if (data && onDeleteCustomerFailure) yield call(onDeleteCustomerFailure, data);
+        else if (onDeleteCustomerError) yield call(onDeleteCustomerError, error);
     }
 }
 

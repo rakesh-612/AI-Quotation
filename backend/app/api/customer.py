@@ -1,205 +1,107 @@
 # ============================================================
-# customer_router.py
+# customer.py
 # Handles Customer CRUD operations.
 # ============================================================
 
-# --- Third-party imports ---
-# FastAPI routing and dependency injection
-from fastapi import APIRouter, Depends, HTTPException
-
-# SQLAlchemy session type for DB operations
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-
 from sqlalchemy import or_
 
-# --- Internal module imports ---
-# DB session factory (used as dependency)
 from app.database.database import get_db
-
-# Pydantic request schemas
-from app.schemas.customer_schema import CustomerCreate, CustomerResponse, CustomerUpdate
+from app.schemas.customer_schema import (
+    CustomerCreate,
+    CustomerResponse,
+    CustomerUpdate,
+    CustomerLookupResponse,
+)
 from app.models.customer import Customer
-
+from app.models.quotation import Quotation
 from app.services.auth_service import get_current_user
 from app.models.user import User
 
-# Initialize the API router; this will be mounted in the main app (e.g., app.include_router)
 router = APIRouter(prefix="/customers", tags=["Customers"])
 
-# ============================================================
-# ROUTE: POST /
-# PURPOSE: Create a new customer
-# ============================================================
+
 @router.post("/", response_model=CustomerResponse)
-def create_customer(data: CustomerCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    customer = Customer(
-        company_name=data.company_name,
-        contact_person=data.contact_person,
-        email=data.email,
-        phone=data.phone,
-        gstin=data.gstin,
-        state=data.state,
-        address=data.address,
-        created_by=current_user.id
-    )
-
+def create_customer(
+    data: CustomerCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    # Build from the validated payload so newly-added optional fields can
+    # never be silently forgotten here again (cf. H-3 on products).
+    customer = Customer(**data.model_dump(), created_by=current_user.id)
     db.add(customer)
-
     db.commit()
-
     db.refresh(customer)
-
     return customer
 
 
-# ============================================================
-# ROUTE: GET /
-# PURPOSE: Get all customers
-# ============================================================
-# @router.get("/", response_model=list[CustomerResponse])
-# def get_customers(db: Session = Depends(get_db)):
-
-#     return db.query(Customer).all()
-
-
-# ============================================================
-# ROUTE: GET /
-# PURPOSE: Get customers with search, sorting and pagination
-# ============================================================
 @router.get("/", response_model=list[CustomerResponse])
 def get_customers(
-
-    # Search keyword
     search: str | None = None,
-
-    # Pagination
-    page: int = 1,
-    limit: int = 10,
-
-    # Sorting
+    # FIX (M-4, M-5): bounded page/limit -> page=0 and limit=huge are 422s.
+    page: int = Query(1, ge=1),
+    limit: int = Query(10, ge=1, le=100),
     sort_by: str = "id",
     sort_order: str = "desc",
-
-    # Database session
     db: Session = Depends(get_db),
-
-    current_user: User = Depends(get_current_user)
-
+    current_user: User = Depends(get_current_user),
 ):
-    """
-    Get customers with:
-
-        - Search
-        - Pagination
-        - Sorting
-    """
-
-    # Start building query
-    # query = db.query(Customer)
-
     query = db.query(Customer).filter(Customer.created_by == current_user.id)
 
-    # ========================================================
-    # Search Filter
-    # ========================================================
     if search:
-
         query = query.filter(
             or_(
                 Customer.company_name.ilike(f"%{search}%"),
                 Customer.contact_person.ilike(f"%{search}%"),
-                Customer.email.ilike(f"%{search}%")
+                Customer.email.ilike(f"%{search}%"),
             )
         )
 
-    # ========================================================
-    # Sorting
-    # ========================================================
-
-    allowed_sort_fields = [
-        "id",
-        "company_name",
-        "contact_person",
-        "email"
-    ]
-
+    allowed_sort_fields = ["id", "company_name", "contact_person", "email"]
     if sort_by not in allowed_sort_fields:
         sort_by = "id"
-
     column = getattr(Customer, sort_by)
-
-    if sort_order.lower() == "asc":
-        query = query.order_by(column.asc())
-    else:
-        query = query.order_by(column.desc())
-
-    # ========================================================
-    # Pagination
-    # ========================================================
+    query = query.order_by(column.asc() if sort_order.lower() == "asc" else column.desc())
 
     offset = (page - 1) * limit
-
-    query = query.offset(offset).limit(limit)
-
-    # Execute query
-    customers = query.all()
-
-    return customers
+    return query.offset(offset).limit(limit).all()
 
 
-# ============================================================
-# ROUTE: GET /{customer_id}
-# PURPOSE: Get customer by ID
-# ============================================================
-# @router.get("/{customer_id}", response_model=CustomerResponse)
-# def get_customer(customer_id: int, db: Session = Depends(get_db)):
+@router.get("/lookup", response_model=list[CustomerLookupResponse])
+def customer_lookup(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Slim id + company_name list for populating pickers.
 
-#     return db.query(Customer).filter(Customer.id == customer_id).first()
+    FIX (M-5): replaces the four screens that fetched the entire customer
+    catalogue with `limit: 1000` just to resolve names. This returns two
+    columns for the whole tenant with no per-row payload bloat.
+    """
+    return (
+        db.query(Customer.id, Customer.company_name)
+        .filter(Customer.created_by == current_user.id)
+        .order_by(Customer.company_name.asc())
+        .all()
+    )
 
 
 @router.get("/{customer_id}", response_model=CustomerResponse)
 def get_customer(
     customer_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
-
-    customer = db.query(Customer).filter(Customer.id == customer_id, Customer.created_by == current_user.id).first()
-
+    customer = db.query(Customer).filter(
+        Customer.id == customer_id,
+        Customer.created_by == current_user.id,
+    ).first()
     if not customer:
-        raise HTTPException(
-            status_code=404,
-            detail="Customer not found"
-        )
-
+        raise HTTPException(status_code=404, detail="Customer not found")
     return customer
-
-
-# ============================================================
-# ROUTE: PUT /{customer_id}
-# PURPOSE: Update customer by ID
-# ============================================================
-# @router.put("/{customer_id}", response_model=CustomerResponse)
-# def update_customer(customer_id: int, data: CustomerUpdate, db: Session = Depends(get_db)):
-
-#     customer = db.query(Customer).filter(Customer.id == customer_id).first()
-
-#     if not customer:
-#         raise HTTPException(
-#             status_code=404,
-#             detail="Customer not found"
-#         )
-
-#     update_data = data.model_dump(exclude_unset=True)
-
-#     for key, value in update_data.items():
-#         setattr(customer, key, value)
-
-#     db.commit()
-
-#     db.refresh(customer)
-
-#     return customer
 
 
 @router.put("/{customer_id}", response_model=CustomerResponse)
@@ -207,74 +109,53 @@ def update_customer(
     customer_id: int,
     data: CustomerUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
-
-    customer = db.query(Customer).filter(Customer.id == customer_id, Customer.created_by == current_user.id).first()
-
+    customer = db.query(Customer).filter(
+        Customer.id == customer_id,
+        Customer.created_by == current_user.id,
+    ).first()
     if not customer:
-        raise HTTPException(
-            status_code=404,
-            detail="Customer not found"
-        )
+        raise HTTPException(status_code=404, detail="Customer not found")
 
     update_data = data.model_dump(exclude_unset=True)
-
     for key, value in update_data.items():
         setattr(customer, key, value)
 
     db.commit()
     db.refresh(customer)
-
     return customer
-
-
-# ============================================================
-# ROUTE: DELETE /{customer_id}
-# PURPOSE: Delete customer by ID
-# ============================================================
-# @router.delete("/{customer_id}")
-# def delete_customer(customer_id: int, db: Session = Depends(get_db)):
-
-#     customer = db.query(Customer).filter(Customer.id == customer_id).first()
-
-#     if not customer:
-#         raise HTTPException(
-#             status_code=404,
-#             detail="Customer not found"
-#         )
-
-#     db.delete(customer)
-
-#     db.commit()
-
-#     return {
-#         "message": "Customer deleted successfully"
-#     }
 
 
 @router.delete("/{customer_id}")
 def delete_customer(
     customer_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
-
+    """
+    FIX (H-7): a customer with dependent quotations used to raise an
+    unhandled ForeignKeyViolation -> 500 with a useless "Failed to delete"
+    toast. We now check for dependents and return an actionable 409 the UI
+    can display verbatim.
+    """
     customer = db.query(Customer).filter(
         Customer.id == customer_id,
-        Customer.created_by == current_user.id
+        Customer.created_by == current_user.id,
     ).first()
-
     if not customer:
+        raise HTTPException(status_code=404, detail="Customer not found")
+
+    linked = db.query(Quotation).filter(Quotation.customer_id == customer_id).count()
+    if linked:
         raise HTTPException(
-            status_code=404,
-            detail="Customer not found"
+            status_code=409,
+            detail=(
+                f"This customer has {linked} quotation(s). Delete those first, "
+                f"or archive the customer instead."
+            ),
         )
 
     db.delete(customer)
-
     db.commit()
-
-    return {
-        "message": "Customer deleted successfully"
-    }
+    return {"message": "Customer deleted successfully"}

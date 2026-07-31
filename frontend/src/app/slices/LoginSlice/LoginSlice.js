@@ -11,7 +11,8 @@ export const loginSlice = createSlice({
     reducers: {
         authenticate: () => { },
         userInfo: (state, action) => {
-            console.log('state:', state, ', action:', action)
+            // FIX (L-4): removed a console.log that dumped the entire auth
+            // state (including the token in the payload) to the browser console.
             return { ...state, ...{ userInfo: action.payload } };
         },
         verifyOTP: () => { },

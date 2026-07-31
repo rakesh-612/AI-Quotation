@@ -1,6 +1,7 @@
 "use client";
 
 import { authenticate, verifyOTP } from "@/app/slices/LoginSlice/LoginSlice";
+import { setSession } from "@/app/shared/auth";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { useDispatch } from "react-redux";
@@ -106,22 +107,27 @@ const LoginForm = () => {
         onVerifyOTPSuccess: (response) => {
           setLoading(false);
 
-          // Save token to localStorage
-          if (response?.token) {
-            localStorage.setItem("authToken", response.token);
-          }
+          // FIX (M-6): persist BOTH the access token and the new refresh
+          // token (and the email) through the shared session helper, so the
+          // 401 interceptor can silently refresh instead of forcing re-login
+          // when the short-lived access token expires.
+          setSession({
+            token: response?.token,
+            refreshToken: response?.refresh_token,
+            email: userForm.userEmail.trim(),
+          });
 
-          // Show success toast
           toast.success(response?.message || "OTP verified successfully");
 
-          // Navigate after a short delay so user sees the toast
           setTimeout(() => {
             router.push("/dashboard");
           }, 1500);
         },
-        onVerifyOTPFailure: () => {
+        onVerifyOTPFailure: (data) => {
           setLoading(false);
-          toast.error("Invalid OTP. Please try again.");
+          // Surface the backend's uniform "Invalid or expired code" (H-5)
+          // or the 429 attempt-cap message, instead of a generic string.
+          toast.error(data?.detail || "Invalid OTP. Please try again.");
         },
         onVerifyOTPError: () => {
           setLoading(false);

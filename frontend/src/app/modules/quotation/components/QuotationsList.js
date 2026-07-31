@@ -6,8 +6,6 @@ import { useRouter } from "next/navigation";
 import { toast } from "react-hot-toast";
 import { Plus, Search, Eye, Pencil, Copy, Trash2, ChevronLeft, ChevronRight } from "lucide-react";
 import { fetchQuotations, duplicateQuotation, deleteQuotation } from "@/app/slices/QuotationSlice/QuotationSlice";
-import { fetchCustomers } from "@/app/slices/CustomerSlice/CustomerSlice";
-import AppShell from "../../sidebar/components/Sidebar";
 
 const PAGE_LIMIT = 10;
 
@@ -160,12 +158,12 @@ const QuotationsList = () => {
     const router = useRouter();
 
     const quotations = useSelector((state) => state.quotation?.list ?? []);
-    const customers = useSelector((state) => state.customer?.list ?? []);
 
     const [searchInput, setSearchInput] = useState("");
     const [search, setSearch] = useState("");
     const [activeTab, setActiveTab] = useState("All");
     const [page, setPage] = useState(1);
+    const [total, setTotal] = useState(0);
     const [loading, setLoading] = useState(true);
     const [deletingId, setDeletingId] = useState(null);
     const [duplicatingId, setDuplicatingId] = useState(null);
@@ -180,31 +178,28 @@ const QuotationsList = () => {
 
     useEffect(() => { setPage(1); }, [activeTab]);
 
-    useEffect(() => {
-        dispatch(fetchCustomers({
-            param: { limit: 1000 },
-            onFetchCustomersSuccess: () => { },
-            onFetchCustomersFailure: () => { },
-            onFetchCustomersError: () => { },
-        }));
-    }, [dispatch]);
-
-    const customerLookup = customers.reduce((acc, c) => {
-        acc[c._id || c.id] = c.companyName;
-        return acc;
-    }, {});
-
+    // FIX (M-5): the separate `fetchCustomers({ limit: 1000 })` call and the
+    // client-side customerLookup map are gone. The list endpoint now returns
+    // customer_name on each row (resolved server-side in one batched query),
+    // so we no longer download the entire customer catalogue on this screen
+    // just to label rows.
     const fetchList = () => {
         setLoading(true);
         dispatch(fetchQuotations({
             param: {
                 page,
-                limit: PAGE_LIMIT + 1,
+                limit: PAGE_LIMIT,
                 search: search || undefined,
                 status: activeTab === "All" ? undefined : activeTab,
-                customerLookup,
             },
-            onFetchQuotationsSuccess: () => setLoading(false),
+            // FIX (M-3): pagination is driven by the server's `total`, not by
+            // over-fetching one extra row. FIX (M-2): search (including by
+            // customer name) is resolved server-side, so there's no client
+            // filter over an already-paged slice anymore.
+            onFetchQuotationsSuccess: (res) => {
+                setTotal(res?.total ?? 0);
+                setLoading(false);
+            },
             onFetchQuotationsFailure: () => setLoading(false),
             onFetchQuotationsError: () => setLoading(false),
         }));
@@ -213,21 +208,13 @@ const QuotationsList = () => {
     useEffect(() => {
         fetchList();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [dispatch, page, search, activeTab, customers.length]);
+    }, [dispatch, page, search, activeTab]);
 
     const resolveCustomerName = (q) =>
-        customerLookup[q.customerId] || q.customerName || `Customer #${q.customerId}`;
+        q.customerName || `Customer #${q.customerId}`;
 
-    const clientFiltered = search
-        ? quotations.filter(
-              (q) =>
-                  q.quoteNumber?.toLowerCase().includes(search.toLowerCase()) ||
-                  resolveCustomerName(q)?.toLowerCase().includes(search.toLowerCase())
-          )
-        : quotations;
-
-    const hasNext = clientFiltered.length > PAGE_LIMIT;
-    const visible = clientFiltered.slice(0, PAGE_LIMIT);
+    const visible = quotations;
+    const hasNext = page * PAGE_LIMIT < total;
 
     const handleNew = () => router.push("/new-quotation");
     const handleView = (q) => router.push(`/quotations/${q._id || q.id}`);
@@ -241,7 +228,7 @@ const QuotationsList = () => {
         setDuplicatingId(id);
         dispatch(
             duplicateQuotation({
-                param: { quotationId: id, customerLookup },
+                param: { quotationId: id },
                 onDuplicateQuotationSuccess: (newQuotation) => {
                     setDuplicatingId(null);
                     toast.success(`Duplicated as ${newQuotation.quoteNumber}.`);
@@ -284,8 +271,8 @@ const QuotationsList = () => {
     };
 
     return (
-        <AppShell>
-            <div className="flex-1 p-8 bg-[#F0EFEB] min-h-screen">
+        <>
+            <div className="flex-1 p-4 sm:p-6 lg:p-8 bg-[#F0EFEB] min-h-screen">
                 <div className="flex items-center justify-between mb-6">
                     <h1 className="text-2xl font-bold text-slate-800">Quotations</h1>
                     <button
@@ -342,7 +329,7 @@ const QuotationsList = () => {
                     )}
                 </div>
             </div>
-        </AppShell>
+        </>
     );
 };
 

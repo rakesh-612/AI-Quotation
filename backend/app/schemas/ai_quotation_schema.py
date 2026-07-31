@@ -3,12 +3,16 @@
 # Pydantic schemas for AI quotation generation.
 # ============================================================
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+# Bound the free-text requirement so a single request cannot be used to
+# push an unbounded prompt (and an unbounded bill) through to Groq.
+MAX_REQUIREMENT_CHARS = 4_000
 
 
 class AIQuotationRequest(BaseModel):
 
-    requirement: str
+    requirement: str = Field(min_length=1, max_length=MAX_REQUIREMENT_CHARS)
 
 
 class AIQuotationItemResponse(BaseModel):

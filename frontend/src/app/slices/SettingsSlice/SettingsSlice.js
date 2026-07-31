@@ -6,6 +6,7 @@ const settingsInitialState = {
         gstin: "",
         address: "",
         logoUrl: "",
+        aiGroundingEnabled: true, // M-13
     },
 };
 

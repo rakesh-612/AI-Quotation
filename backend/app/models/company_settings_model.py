@@ -1,15 +1,11 @@
 # ============================================================
-# company_settings.py
+# company_settings_model.py
 # ORM model representing the 'company_settings' table.
-# One row per user — the company profile shown/edited on the Settings page.
-#
-# NEW (Point 10, enhancement 2/4) — previously the Settings page only
-# persisted to localStorage (see Settings.js), meaning the company profile
-# never synced across devices/browsers and was lost on cache clear. This
-# gives it a real backend home, same pattern as every other model here.
+# One row per user - the company profile shown/edited on the Settings page,
+# plus per-user privacy preferences.
 # ============================================================
 
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey
 from datetime import datetime, timezone
 
 from app.database.base import Base
@@ -21,7 +17,9 @@ class CompanySettings(Base):
 
     One row per user (created_by is unique). Created lazily on first GET
     if it doesn't exist yet, rather than requiring a separate "create"
-    step — see settings.py's get_settings route.
+    step - see settings_router.py's get_settings route, which handles the
+    concurrent-first-load race (M-11) by catching IntegrityError and
+    re-reading rather than 500ing.
     """
 
     __tablename__ = "company_settings"
@@ -32,6 +30,18 @@ class CompanySettings(Base):
     gstin = Column(String, nullable=True)
     address = Column(String, nullable=True)
     logo_url = Column(String, nullable=True)
+
+    # FIX (M-13): the AI chat ships a snapshot of the user's real business
+    # data - customer company names, quotation totals, all-time revenue -
+    # to a third-party LLM on every message. That grounding is genuinely
+    # useful, but a business that doesn't want its records leaving its own
+    # infrastructure previously had no way to opt out short of not using
+    # the chat at all. This toggle lets them keep the chat for drafting and
+    # GST questions with the snapshot switched off. Defaults to on so
+    # existing behaviour is unchanged.
+    ai_grounding_enabled = Column(
+        Boolean, nullable=False, default=True, server_default="1"
+    )
 
     # One settings record per user.
     created_by = Column(Integer, ForeignKey("users.id"), unique=True, nullable=False)

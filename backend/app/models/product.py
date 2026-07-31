@@ -41,7 +41,9 @@ class Product(Base):
     hsn_code = Column(String)
     gst_rate = Column(Float, default=18.0)
 
-    created_by = Column(Integer, ForeignKey("users.id"))
+    # FIX (performance): index=True - tenant scoping filters on this in
+    # every single query, so an unindexed column means a seq scan each time.
+    created_by = Column(Integer, ForeignKey("users.id"), index=True)
     created_at = Column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc)

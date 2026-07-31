@@ -21,7 +21,6 @@ import {
     updateCustomer,
     deleteCustomer,
 } from "@/app/slices/CustomerSlice/CustomerSlice";
-import AppShell from "../../sidebar/components/Sidebar";
 
 const PAGE_LIMIT = 10;
 
@@ -121,9 +120,9 @@ const CustomerFormModal = ({ initial, onClose, onSaved }) => {
                     toast.success(isEdit ? "Customer updated successfully." : "Customer added successfully.");
                     onSaved();
                 },
-                [`on${isEdit ? "UpdateCustomer" : "AddCustomer"}Failure`]: () => {
+                [`on${isEdit ? "UpdateCustomer" : "AddCustomer"}Failure`]: (data) => {
                     setSaving(false);
-                    toast.error(isEdit ? "Failed to update customer." : "Failed to add customer.");
+                    toast.error(data?.detail || (isEdit ? "Failed to update customer." : "Failed to add customer."));
                 },
                 [`on${isEdit ? "UpdateCustomer" : "AddCustomer"}Error`]: () => {
                     setSaving(false);
@@ -260,9 +259,10 @@ const Customer = () => {
                     if (visible.length === 1 && page > 1) setPage((p) => p - 1);
                     else loadCustomers();
                 },
-                onDeleteCustomerFailure: () => {
+                onDeleteCustomerFailure: (data) => {
                     setDeletingId(null);
-                    toast.error("Failed to delete customer.");
+                    // H-7: shows e.g. "This customer has N quotation(s)..."
+                    toast.error(data?.detail || "Failed to delete customer.");
                 },
                 onDeleteCustomerError: () => {
                     setDeletingId(null);
@@ -273,8 +273,8 @@ const Customer = () => {
     };
 
     return (
-        <AppShell>
-            <div className="flex-1 p-8 bg-[#F0EFEB] min-h-screen">
+        <>
+            <div className="flex-1 p-4 sm:p-6 lg:p-8 bg-[#F0EFEB] min-h-screen">
                 <div className="flex items-center justify-between mb-6">
                     <h1 className="text-2xl font-bold text-slate-800">Customers</h1>
                     <button
@@ -355,7 +355,7 @@ const Customer = () => {
                     }}
                 />
             )}
-        </AppShell>
+        </>
     );
 };
 

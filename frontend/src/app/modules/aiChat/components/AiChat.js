@@ -3,7 +3,6 @@
 import { useState, useRef, useEffect } from "react";
 import { useDispatch } from "react-redux";
 import { SendHorizonal, Bot, User } from "lucide-react";
-import AppShell from "../../sidebar/components/Sidebar";
 import { sendAiChatMessage } from "@/app/slices/AiSlice/AiSlice";
 
 const SUGGESTIONS = [
@@ -149,7 +148,7 @@ const AiChatContent = () => {
     };
 
     return (
-        <div className="flex-1 flex flex-col p-8">
+        <div className="flex-1 flex flex-col p-4 sm:p-6 lg:p-8">
             <h1 className="text-2xl font-bold text-slate-800 mb-5">AI Chat</h1>
 
             <div className="flex-1 flex flex-col bg-white rounded-xl border border-slate-100 overflow-hidden">
@@ -194,9 +193,9 @@ const AiChatContent = () => {
 };
 
 const AiChat = () => (
-    <AppShell>
+    <>
         <AiChatContent />
-    </AppShell>
+    </>
 );
 
 export default AiChat;

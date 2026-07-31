@@ -21,7 +21,6 @@ import {
     updateProduct,
     deleteProduct,
 } from "@/app/slices/ProductSlice/ProductSlice";
-import AppShell from "../../sidebar/components/Sidebar";
 
 const PAGE_LIMIT = 10;
 
@@ -123,9 +122,11 @@ const ProductFormModal = ({ initial, onClose, onSaved }) => {
                     toast.success(isEdit ? "Product updated successfully." : "Product added successfully.");
                     onSaved();
                 },
-                [`on${isEdit ? "UpdateProduct" : "AddProduct"}Failure`]: () => {
+                [`on${isEdit ? "UpdateProduct" : "AddProduct"}Failure`]: (data) => {
                     setSaving(false);
-                    toast.error(isEdit ? "Failed to update product." : "Failed to add product.");
+                    // Surface the backend's validation detail (e.g. an invalid
+                    // GST slab or price) instead of a generic message.
+                    toast.error(data?.detail || (isEdit ? "Failed to update product." : "Failed to add product."));
                 },
                 [`on${isEdit ? "UpdateProduct" : "AddProduct"}Error`]: () => {
                     setSaving(false);
@@ -181,7 +182,17 @@ const ProductFormModal = ({ initial, onClose, onSaved }) => {
                         </div>
                         <div>
                             <label className="block text-xs text-slate-500 mb-1.5">GST Rate (%)</label>
-                            <input name="gstRate" value={form.gstRate || "18%"} onChange={handleChange} className={inputCls} />
+                            {/* FIX (L-8): this was a free-text input, so a user
+                                could type "abc" or "17.5" and send a value the
+                                backend now rejects (it validates against the
+                                statutory GST slabs). A <select> constrains the
+                                choice to the valid slabs {0,5,12,18,28} up front,
+                                so the field can't produce an invalid value. */}
+                            <select name="gstRate" value={form.gstRate || "18%"} onChange={handleChange} className={inputCls}>
+                                {["0%", "5%", "12%", "18%", "28%"].map((slab) => (
+                                    <option key={slab} value={slab}>{slab}</option>
+                                ))}
+                            </select>
                         </div>
                     </div>
                     <div>
@@ -267,9 +278,11 @@ const Product = () => {
                     if (visible.length === 1 && page > 1) setPage((p) => p - 1);
                     else loadProducts();
                 },
-                onDeleteProductFailure: () => {
+                onDeleteProductFailure: (data) => {
                     setDeletingId(null);
-                    toast.error("Failed to delete product.");
+                    // H-7: the backend now explains WHY (e.g. "appears in N
+                    // quotation line item(s)"); show that verbatim.
+                    toast.error(data?.detail || "Failed to delete product.");
                 },
                 onDeleteProductError: () => {
                     setDeletingId(null);
@@ -280,8 +293,8 @@ const Product = () => {
     };
 
     return (
-        <AppShell>
-            <div className="flex-1 p-8 bg-[#F0EFEB] min-h-screen">
+        <>
+            <div className="flex-1 p-4 sm:p-6 lg:p-8 bg-[#F0EFEB] min-h-screen">
                 <div className="flex items-center justify-between mb-6">
                     <h1 className="text-2xl font-bold text-slate-800">Products</h1>
                     <button
@@ -365,7 +378,7 @@ const Product = () => {
                     }}
                 />
             )}
-        </AppShell>
+        </>
     );
 };
 

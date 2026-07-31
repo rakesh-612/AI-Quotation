@@ -23,16 +23,16 @@ const allReducers = combineReducers({
 });
 
 const rootReducer = (state, action) => {
-
-    if (action.type === "login/userLogout" || action.type === userLogout.type) {
+    // FIX (L-2): this used to also test action.type === "login/userLogout", a
+    // string that no action ever dispatches (the slice is named "loginSlice",
+    // so the real type is "loginSlice/userLogout" === userLogout.type). The
+    // dead literal is removed; the whole store is reset to its initial state
+    // on userLogout, and the persisted mirror is cleared, so the next user on
+    // this browser starts clean (H-1).
+    if (action.type === userLogout.type) {
         storage.removeItem("persist:root");
         return allReducers(undefined, action);
     }
-
-    // if (action.type === userLogout.type) {
-    //     storage.removeItem("persist:root");
-    //     return allReducers(undefined, action);
-    // }
 
     return allReducers(state, action);
 };

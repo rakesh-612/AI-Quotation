@@ -11,16 +11,16 @@
 //   3. Dashboard.js "Recent Quotations" row click -> navigates to
 //      /quotations/{id} which renders this same component (variant="page")
 //
-// Backend gaps this component works around:
-//   - QuotationItem (quotation_item.py) only stores product_id, not a
-//     name snapshot, so we resolve display names from the already-loaded
-//     product list (fetchProducts) by product_id.
-//   - QuotationResponse only returns a single `tax` percentage, not a
-//     CGST/SGST split. We compute the 50/50 split client-side purely for
-//     display, matching the UI shown in the AI-generation preview.
-//   - There is no backend "accept"/"reject" endpoint distinct from status;
-//     PATCH /quotations/{id}/status accepts any string, so Accept/Reject
-//     buttons just call updateQuotationStatus with "approved" / "rejected".
+// Backend behaviour this component relies on:
+//   - QuotationItem now stores a product_name / hsn_code / gst_rate snapshot
+//     (M-1), so line items display correctly even after a product is renamed
+//     or deleted - no live product lookup needed.
+//   - QuotationResponse returns a single `tax` percentage, not a CGST/SGST
+//     split. We compute the 50/50 split client-side purely for display,
+//     matching the UI shown in the AI-generation preview.
+//   - PATCH /quotations/{id}/status now validates against a fixed enum
+//     {draft, sent, approved, rejected} (H-8), so Accept / Reject / Reopen
+//     all go through updateQuotationStatus with one of those values.
 // ============================================================
 
 import { useEffect, useMemo, useState } from "react";
@@ -35,6 +35,7 @@ import {
     Trash2,
     CheckCircle2,
     XCircle,
+    RotateCcw,
     Building2,
     Mail,
     Calendar,
@@ -52,7 +53,6 @@ import {
     duplicateQuotation,
 } from "@/app/slices/QuotationSlice/QuotationSlice";
 import { fetchCustomerById } from "@/app/slices/CustomerSlice/CustomerSlice";
-import { fetchProducts } from "@/app/slices/ProductSlice/ProductSlice";
 
 const formatINR = (val) =>
     `₹${Number(val || 0).toLocaleString("en-IN", {
@@ -92,7 +92,7 @@ const StatusBadge = ({ status }) => (
 
 // ── Loading skeleton ─────────────────────────────────────────
 const DetailSkeleton = () => (
-    <div className="grid grid-cols-[1fr_340px] gap-4 animate-pulse">
+    <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-4 animate-pulse">
         <div className="space-y-4">
             <div className="bg-white rounded-xl border border-slate-100 p-6 h-28" />
             <div className="bg-white rounded-xl border border-slate-100 p-6 h-48" />
@@ -262,16 +262,12 @@ const QuotationDetailView = ({ quotationId, variant = "page", onClose, initialEd
             })
         );
 
-        // Needed to resolve product names for line items, and to resolve
-        // the customer's company name + email for the header card.
-        dispatch(
-            fetchProducts({
-                param: { limit: 1000 },
-                onFetchProductsSuccess: () => {},
-                onFetchProductsFailure: () => {},
-                onFetchProductsError: () => {},
-            })
-        );
+        // FIX (M-5, M-1): the `fetchProducts({ limit: 1000 })` call is gone.
+        // Line items now carry their own product_name / hsn_code / gst_rate
+        // snapshot, so we no longer download the whole product catalogue just
+        // to label six rows. The customer header is resolved by a single
+        // fetchCustomerById below (and the quotation itself carries
+        // customer_name as a fallback).
     }, [dispatch, quotationId]);
 
     // Resolve customer details once we know the quotation's customer_id
@@ -288,6 +284,9 @@ const QuotationDetailView = ({ quotationId, variant = "page", onClose, initialEd
         }
     }, [dispatch, quotation?.customerId]);
 
+    // Only a fallback for legacy rows created before the snapshot columns
+    // existed; normally the store's product list is empty here and line items
+    // describe themselves.
     const productLookup = useMemo(
         () =>
             products.reduce((acc, p) => {
@@ -363,9 +362,9 @@ const QuotationDetailView = ({ quotationId, variant = "page", onClose, initialEd
                     setUpdatingStatus(false);
                     toast.success(`Quotation marked as ${status}.`);
                 },
-                onUpdateQuotationStatusFailure: () => {
+                onUpdateQuotationStatusFailure: (data) => {
                     setUpdatingStatus(false);
-                    toast.error("Failed to update status.");
+                    toast.error(data?.detail || "Failed to update status.");
                 },
                 onUpdateQuotationStatusError: () => {
                     setUpdatingStatus(false);
@@ -538,6 +537,23 @@ const QuotationDetailView = ({ quotationId, variant = "page", onClose, initialEd
                 </div>
             )}
 
+            {/* FIX (L-9): Accept/Reject used to be a one-way door - once a
+                quotation was approved or rejected there was no way back, so a
+                misclick or a customer changing their mind meant re-creating the
+                whole quotation. A decided quotation can now be reopened to
+                draft (the status enum already permits it; H-8). */}
+            {!isDraftOrSent && (
+                <div className="flex items-center gap-2 mb-6">
+                    <button
+                        onClick={() => handleStatusChange("draft")}
+                        disabled={updatingStatus}
+                        className="flex items-center gap-1.5 text-sm font-medium px-4 py-2 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 disabled:opacity-50 transition-colors"
+                    >
+                        <RotateCcw size={14} /> Reopen
+                    </button>
+                </div>
+            )}
+
             {editing && (
                 <div className="mb-6">
                     <EditPanel
@@ -549,7 +565,7 @@ const QuotationDetailView = ({ quotationId, variant = "page", onClose, initialEd
             )}
 
             {/* Body */}
-            <div className="grid grid-cols-[1fr_340px] gap-4">
+            <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-4">
                 <div className="space-y-4">
                     {/* Customer card */}
                     <div className="bg-white rounded-xl border border-slate-100 p-6">
@@ -583,7 +599,8 @@ const QuotationDetailView = ({ quotationId, variant = "page", onClose, initialEd
                         <div className="px-6 py-4 border-b border-slate-100">
                             <h2 className="text-base font-semibold text-slate-800">Line Items</h2>
                         </div>
-                        <table className="w-full text-sm">
+                        <div className="overflow-x-auto">
+                        <table className="w-full text-sm min-w-[640px]">
                             <thead>
                                 <tr className="text-left text-xs text-slate-400 border-b border-slate-100">
                                     <th className="px-6 py-3 font-medium">#</th>
@@ -603,17 +620,27 @@ const QuotationDetailView = ({ quotationId, variant = "page", onClose, initialEd
                                     </tr>
                                 ) : (
                                     items.map((item, idx) => {
-                                        const product = productLookup[item.product_id];
+                                        // FIX (M-1): use the line item's own
+                                        // name/GST snapshot, captured at creation
+                                        // time, instead of looking the product up
+                                        // live - so a renamed or deleted product
+                                        // doesn't turn a historic quotation into
+                                        // "Product #12". Falls back to the live
+                                        // product only for legacy rows that
+                                        // predate the snapshot columns.
+                                        const legacy = productLookup[item.product_id];
+                                        const name = item.product_name || legacy?.productName || `Product #${item.product_id}`;
+                                        const gst = item.gst_rate != null ? `${item.gst_rate}%` : (legacy?.gstRate ?? "18%");
                                         return (
                                             <tr key={item.id} className="border-b border-slate-50 last:border-none">
                                                 <td className="px-6 py-3 text-slate-400">{idx + 1}</td>
                                                 <td className="px-6 py-3 font-medium text-slate-800">
-                                                    {product?.productName || `Product #${item.product_id}`}
+                                                    {name}
                                                 </td>
                                                 <td className="px-6 py-3 text-right">{item.quantity}</td>
                                                 <td className="px-6 py-3 text-right">{formatINR(item.unit_price)}</td>
                                                 <td className="px-6 py-3 text-right">
-                                                    {product?.gstRate ?? "18%"}
+                                                    {gst}
                                                 </td>
                                                 <td className="px-6 py-3 text-right font-medium">
                                                     {formatINR(item.line_total)}
@@ -624,6 +651,7 @@ const QuotationDetailView = ({ quotationId, variant = "page", onClose, initialEd
                                 )}
                             </tbody>
                         </table>
+                        </div>
                     </div>
                 </div>
 
@@ -678,7 +706,13 @@ const QuotationDetailView = ({ quotationId, variant = "page", onClose, initialEd
                                 <div>
                                     <p className="text-xs text-slate-400">Valid Until</p>
                                     <p className="text-sm font-medium text-slate-800">
-                                        {formatDate(quotation.validUntilRaw) || "—"}
+                                        {/* FIX (L-6): dropped the dead `|| "—"`.
+                                            formatDate() already returns "-" for a
+                                            null/invalid date, so the fallback could
+                                            never fire (a non-empty string is always
+                                            truthy) - it just implied a code path
+                                            that didn't exist. */}
+                                        {formatDate(quotation.validUntilRaw)}
                                     </p>
                                 </div>
                             </div>

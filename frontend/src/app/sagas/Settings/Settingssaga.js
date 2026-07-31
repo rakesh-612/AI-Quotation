@@ -7,6 +7,9 @@ const toFrontendSettings = (s) => ({
     gstin: s.gstin || "",
     address: s.address || "",
     logoUrl: s.logo_url || "",
+    // M-13: whether AI chat may be grounded in the user's real business data.
+    // Defaults to true to match the backend server_default.
+    aiGroundingEnabled: s.ai_grounding_enabled ?? true,
 });
 
 const toBackendSettings = (form) => ({
@@ -14,6 +17,7 @@ const toBackendSettings = (form) => ({
     gstin: form.gstin,
     address: form.address,
     logo_url: form.logoUrl,
+    ai_grounding_enabled: form.aiGroundingEnabled,
 });
 
 function* onFetchSettings(action) {

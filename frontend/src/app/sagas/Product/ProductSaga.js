@@ -17,14 +17,24 @@ import { call, put, takeLatest } from "redux-saga/effects";
 // On update it's omitted unless the form sets it, so we never overwrite
 // an existing category with "". Also now maps hsn_code/gst_rate both
 // ways so those fields actually persist instead of being dropped.
+// Parse a GST rate that may arrive as "18", "18%", or a number, into a
+// number. Undefined/blank -> null so the backend applies its 18% default.
+// (L-8: the Product form now uses a fixed-slab <select>, so this will always
+// be one of the valid slabs, but we keep the parse defensive.)
+const parseGst = (v) => {
+    if (v === undefined || v === null || v === "") return null;
+    const n = parseFloat(String(v).replace("%", "").trim());
+    return Number.isFinite(n) ? n : null;
+};
+
 const toBackendPayload = (form, { includeCategory = true } = {}) => {
     const payload = {
-        name: form.productName,
+        name: (form.productName || "").trim(),
         description: form.description,
         unit: form.unit,
-        unit_price: form.basePrice,
-        hsn_code: form.hsnCode || null,
-        gst_rate: form.gstRate ? parseFloat(form.gstRate.replace("%", "")) : null,
+        unit_price: Number(form.basePrice) || 0,
+        hsn_code: (form.hsnCode || "").trim() || null,
+        gst_rate: parseGst(form.gstRate),
     };
 
     if (form.category !== undefined) {
@@ -93,7 +103,9 @@ function* onAddProduct(action) {
             if (onAddProductFailure) yield call(onAddProductFailure, response.data);
         }
     } catch (error) {
-        if (onAddProductError) yield call(onAddProductError, error);
+        const data = error?.response?.data;
+        if (data && onAddProductFailure) yield call(onAddProductFailure, data);
+        else if (onAddProductError) yield call(onAddProductError, error);
     }
 }
 
@@ -140,12 +152,19 @@ function* onUpdateProduct(action) {
         if (response.status === 200) {
             const product = toFrontendProduct(response.data);
             yield put(updateProductInList(product));
-            if (onUpdateProductSuccess) yield call(onUpdateProductSuccess, response.data);
+            // FIX (L-3): hand the callback the SAME mapped, camelCase product
+            // that goes into the store - it used to receive the raw snake_case
+            // API row, so any consumer reading e.g. `productName` from the
+            // update result silently got undefined (create passed the mapped
+            // object; only update was inconsistent).
+            if (onUpdateProductSuccess) yield call(onUpdateProductSuccess, product);
         } else {
             if (onUpdateProductFailure) yield call(onUpdateProductFailure, response.data);
         }
     } catch (error) {
-        if (onUpdateProductError) yield call(onUpdateProductError, error);
+        const data = error?.response?.data;
+        if (data && onUpdateProductFailure) yield call(onUpdateProductFailure, data);
+        else if (onUpdateProductError) yield call(onUpdateProductError, error);
     }
 }
 
@@ -169,7 +188,12 @@ function* onDeleteProduct(action) {
             if (onDeleteProductFailure) yield call(onDeleteProductFailure, response.data);
         }
     } catch (error) {
-        if (onDeleteProductError) yield call(onDeleteProductError, error);
+        // axios throws on 4xx/5xx. A structured 4xx (e.g. the H-7 409 delete
+        // guard) carries an actionable detail - route that to Failure so the
+        // UI shows it; only true network/5xx errors fall through to Error.
+        const data = error?.response?.data;
+        if (data && onDeleteProductFailure) yield call(onDeleteProductFailure, data);
+        else if (onDeleteProductError) yield call(onDeleteProductError, error);
     }
 }
 

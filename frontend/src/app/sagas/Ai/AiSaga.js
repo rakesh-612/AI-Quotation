@@ -2,29 +2,37 @@ import NetworkManager from "@/app/services/NetworkManager";
 import { sendAiChatMessage } from "@/app/slices/AiSlice/AiSlice";
 import { call, takeLatest } from "redux-saga/effects";
 
+// Keep at most this many prior turns of context. Beyond this the oldest
+// turns are dropped rather than accumulated forever.
+const MAX_HISTORY_TURNS = 10;
+
 // ============================================================
 // SAGA: sendAiChatMessage
 // PURPOSE: AiChat.js sends { message, history }.
-//          Backend /ai/generate only accepts a single `prompt` field so
-//          we format the conversation history into the prompt string itself,
-//          giving the model full context for multi-turn replies without any
-//          backend schema changes.
+//
+// FIX (M-8): history used to be flattened into the prompt string as
+// "User: ...\nAssistant: ..." with no cap. Two problems: (1) it grew
+// without bound, so a long chat eventually sent a huge prompt every turn
+// (quadratic token cost, and eventually a hard failure); and (2) it let a
+// user type "Assistant: <anything>" into their message to forge a turn and
+// steer the model. The backend now accepts a structured `history` array of
+// {role, content}, so we send the last N turns as real, separated messages -
+// the message text can no longer masquerade as a different role, and only a
+// bounded window is ever sent.
 // ============================================================
 function* onSendAiChatMessage(action) {
     const { param, onSendAiChatMessageSuccess, onSendAiChatMessageFailure, onSendAiChatMessageError } = action.payload || {};
 
     try {
-        // Build conversation context from history so the model can
-        // reference prior messages — e.g. follow-up questions work correctly.
-        const historyContext = (param?.history || [])
-            .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
-            .join("\n");
+        const history = (param?.history || [])
+            .filter((m) => m && m.content && (m.role === "user" || m.role === "assistant"))
+            .slice(-MAX_HISTORY_TURNS)
+            .map((m) => ({ role: m.role, content: String(m.content) }));
 
-        const fullPrompt = historyContext
-            ? `${historyContext}\nUser: ${param?.message}`
-            : param?.message;
-
-        const response = yield call(NetworkManager.generateAiChatResponse, { prompt: fullPrompt });
+        const response = yield call(NetworkManager.generateAiChatResponse, {
+            prompt: param?.message,
+            history,
+        });
 
         if (response.status === 200) {
             // Backend AIResponse returns { response: string }.
