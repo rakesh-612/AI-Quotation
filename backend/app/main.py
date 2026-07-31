@@ -73,7 +73,7 @@ FRONTEND_URLS = [
     for o in os.getenv("FRONTEND_URL", "http://localhost:3000").split(",")
     if o.strip()
 ]
-FRONTEND_URL_REGEX = os.getenv("FRONTEND_URL_REGEX")  # e.g. r"https://myapp-[a-z0-9]+-team\.vercel\.app"
+# FRONTEND_URL_REGEX = os.getenv("FRONTEND_URL_REGEX")  # e.g. r"https://myapp-[a-z0-9]+-team\.vercel\.app"
 
 cors_kwargs = dict(
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", *FRONTEND_URLS],
@@ -81,8 +81,8 @@ cors_kwargs = dict(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
-if FRONTEND_URL_REGEX:
-    cors_kwargs["allow_origin_regex"] = FRONTEND_URL_REGEX
+# if FRONTEND_URL_REGEX:
+#     cors_kwargs["allow_origin_regex"] = FRONTEND_URL_REGEX
 
 app.add_middleware(CORSMiddleware, **cors_kwargs)
 
